@@ -35,6 +35,7 @@
     "client.js",
     "cordis.patch.yml",
     "lib",
+    "server",
     "prompts",
     "vendor",
     "README.md",
