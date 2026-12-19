@@ -805,6 +805,57 @@ test('bili_config_update rejects invalid values and enum values without silently
   assert.equal(missingPatch.structuredContent.error.code, 'invalid_input')
 })
 
+test('bili_config_update rejects oversize strings/arrays and schema declares bounds', async (t) => {
+  const f = makeFixture(t)
+  const props = f.tools.bili_config_update.inputSchema.properties.patch.properties
+  for (const key of [
+    'personaPrompt', 'personaSource', 'providerBaseUrl', 'modelProvider', 'modelName',
+    'providerModel', 'mentionName', 'workspace', 'pythonPath', 'dshBin',
+    'headlessProfile', 'asrModel', 'commentLength',
+  ]) {
+    assert.ok(Number.isInteger(props[key]?.maxLength) && props[key].maxLength > 0, `${key} maxLength`)
+  }
+  for (const key of ['keywords', 'excludeWords']) {
+    assert.equal(props[key]?.maxItems, 100, `${key} maxItems`)
+    assert.equal(props[key]?.items?.maxLength, 200, `${key} item maxLength`)
+  }
+
+  const before = f.calls.configSave.length
+  const cases = [
+    { keywords: Array.from({ length: 101 }, (_, i) => `k${i}`) },
+    { keywords: ['x'.repeat(201)] },
+    { excludeWords: Array.from({ length: 101 }, () => 'x') },
+    { excludeWords: ['y'.repeat(201)] },
+    { mentionName: 'x'.repeat(101) },
+    { workspace: 'x'.repeat(1025) },
+    { pythonPath: 'x'.repeat(1025) },
+    { dshBin: 'x'.repeat(1025) },
+    { headlessProfile: 'x'.repeat(121) },
+    { asrModel: 'x'.repeat(121) },
+    { commentLength: 'x'.repeat(65) },
+    { personaPrompt: 'x'.repeat(60001) },
+  ]
+  for (const patch of cases) {
+    const res = await f.call('bili_config_update', { patch })
+    assert.equal(res.isError, true, JSON.stringify(Object.keys(patch)))
+    assert.equal(res.structuredContent.error.code, 'no_valid_fields', JSON.stringify(Object.keys(patch)))
+    assert.equal(res.structuredContent.rejected[0].reason, 'invalid_value', JSON.stringify(Object.keys(patch)))
+  }
+  assert.equal(f.calls.configSave.length, before)
+
+  const boundary = await f.call('bili_config_update', {
+    patch: {
+      keywords: ['x'.repeat(200)],
+      mentionName: 'm'.repeat(100),
+      workspace: 'w'.repeat(1024),
+    },
+  })
+  assert.equal(boundary.isError, false)
+  assert.equal(boundary.structuredContent.applied.keywords[0].length, 200)
+  assert.equal(boundary.structuredContent.applied.mentionName.length, 100)
+  assert.equal(boundary.structuredContent.applied.workspace.length, 1024)
+})
+
 test('bili_config_update always rejects secret keys and never echoes secret values', async (t) => {
   const f = makeFixture(t)
   const before = f.calls.configSave.length
@@ -831,6 +882,67 @@ test('bili_config_update always rejects secret keys and never echoes secret valu
   }
   assert.equal(f.calls.configSave.length, before)
   assert.equal(f.cfg().perDay, 5)
+})
+
+test('bili_config_update re-reads full config and ignores save() return shape', async (t) => {
+  // save() returns only a status object; get() still returns the full saved config
+  let cfg = { ...DEFAULT_CONFIG, ...OPEN_CONFIG, perDay: 5 }
+  const statusStore = {
+    get: () => ({ ...cfg }),
+    save: (patch) => {
+      cfg = { ...cfg, ...patch }
+      return { ok: true }
+    },
+  }
+  const f = makeFixture(t, { overrides: { configStore: statusStore } })
+  const res = await f.call('bili_config_update', { patch: { perDay: 9 } })
+  assert.equal(res.isError, false)
+  assert.deepEqual(Object.keys(res.structuredContent.config).sort(), Object.keys(DEFAULT_CONFIG).sort())
+  assert.equal(res.structuredContent.config.perDay, 9)
+  assert.equal(res.structuredContent.config.dmMode, 'both')
+  assert.equal(res.structuredContent.config.mentionName, '主人')
+  assert.equal(res.structuredContent.config.autoComment, true)
+
+  // save() returns only the applied patch; get() returns the full saved config
+  let cfg2 = { ...DEFAULT_CONFIG, ...OPEN_CONFIG, perDay: 5 }
+  const partialStore = {
+    get: () => ({ ...cfg2 }),
+    save: (patch) => {
+      cfg2 = { ...cfg2, ...patch }
+      return { perDay: 11 }
+    },
+  }
+  const f2 = makeFixture(t, { overrides: { configStore: partialStore } })
+  const res2 = await f2.call('bili_config_update', { patch: { perDay: 11 } })
+  assert.equal(res2.isError, false)
+  assert.deepEqual(Object.keys(res2.structuredContent.config).sort(), Object.keys(DEFAULT_CONFIG).sort())
+  assert.equal(res2.structuredContent.config.perDay, 11)
+  assert.equal(res2.structuredContent.config.dmMode, 'both')
+  assert.equal(res2.structuredContent.config.mentionName, '主人')
+  assert.equal(res2.structuredContent.config.autoComment, true)
+
+  // re-read unavailable after save: use previous config + applied cleaned patch
+  let readCount = 0
+  let cfg3 = { ...DEFAULT_CONFIG, ...OPEN_CONFIG, perDay: 5 }
+  const failingReread = {
+    get: () => {
+      readCount++
+      if (readCount > 1) throw new Error('reread failed')
+      return { ...cfg3 }
+    },
+    save: (patch) => {
+      cfg3 = { ...cfg3, ...patch }
+      return { ok: true }
+    },
+  }
+  const f3 = makeFixture(t, { overrides: { configStore: failingReread } })
+  const res3 = await f3.call('bili_config_update', { patch: { perDay: 13 } })
+  assert.equal(res3.isError, false)
+  assert.deepEqual(Object.keys(res3.structuredContent.config).sort(), Object.keys(DEFAULT_CONFIG).sort())
+  assert.equal(res3.structuredContent.config.perDay, 13)
+  assert.equal(res3.structuredContent.config.dmMode, 'both')
+  assert.equal(res3.structuredContent.config.mentionName, '主人')
+  assert.equal(res3.structuredContent.config.autoComment, true)
 })
 
 test('bili_config_update treats empty patch as a no-op and maps save failures', async (t) => {
@@ -886,6 +998,60 @@ test('bili_run_start persists a task before returning and runs duty in the backg
   assert.equal(started.trigger, 'manual')
   assert.equal(JSON.stringify(task).includes('sk-task-secret'), false)
 
+  resolveRun({ taskId: res.structuredContent.taskId, state: 'completed' })
+  await new Promise((resolve) => setImmediate(resolve))
+})
+
+test('bili_run_start persists only an allowlisted safe config snapshot', async (t) => {
+  let resolveRun
+  const pending = new Promise((resolve) => { resolveRun = resolve })
+  const f = makeFixture(t, {
+    config: {
+      personaPrompt: 'PRIVATE PERSONA TEXT',
+      workspace: '/home/alice/private-workspace',
+      dshBin: '/home/alice/dsh',
+      dmUid: 424242,
+      dmOwnerUid: 777,
+      keywords: ['private keyword'],
+      excludeWords: ['private exclude'],
+      mentionName: '主人',
+      modelProvider: 'secret-provider',
+      providerBaseUrl: 'https://user:pass@example.test/v1',
+      providerModel: 'secret-model',
+      perDay: 7,
+      dmMode: 'only',
+      autoComment: false,
+      reportLevel: 'brief',
+    },
+    seedTask: false,
+    overrides: { dutyAgent: { runDuty() { return pending } } },
+  })
+  const res = await f.call('bili_run_start', {})
+  assert.equal(res.isError, false)
+  const task = f.taskStore.get(res.structuredContent.taskId)
+  const raw = JSON.stringify(task)
+  for (const leaked of [
+    'PRIVATE PERSONA TEXT', '/home/alice/private-workspace', '/home/alice/dsh',
+    '424242', '777', 'private keyword', 'private exclude', 'secret-provider',
+    'user:pass', 'secret-model',
+  ]) {
+    assert.equal(raw.includes(leaked), false, `leaked ${leaked}`)
+  }
+  assert.deepEqual(task.config_snapshot, {
+    perDay: 7,
+    manualMax: DEFAULT_CONFIG.manualMax,
+    reportLevel: 'brief',
+    dmMode: 'only',
+    autoComment: false,
+    transcribe: true,
+    searchSort: DEFAULT_CONFIG.searchSort,
+    searchPages: DEFAULT_CONFIG.searchPages,
+    fetchPerRound: DEFAULT_CONFIG.fetchPerRound,
+    commentPerRound: 10,
+    commentLength: DEFAULT_CONFIG.commentLength,
+    replyToComments: true,
+    replyPerRound: 10,
+  })
   resolveRun({ taskId: res.structuredContent.taskId, state: 'completed' })
   await new Promise((resolve) => setImmediate(resolve))
 })
