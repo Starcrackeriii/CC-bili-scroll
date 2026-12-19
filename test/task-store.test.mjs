@@ -1,6 +1,7 @@
 // node --test test/task-store.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -11,6 +12,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -55,6 +57,91 @@ function setup(t, options = {}) {
 }
 
 const baseCreate = { kind: 'duty_round', trigger: 'manual', configSnapshot: { keywords: ['rust'], perDay: 5 } }
+
+/** 启动两个子进程，等双方都 ready 后同时放行，模拟跨进程竞争。 */
+function raceWorkers(t, { appHome, mode, taskId, fixedId }) {
+  const moduleUrl = new URL('../lib/task-store.mjs', import.meta.url).href
+  const script = [
+    `import { createTaskStore } from ${JSON.stringify(moduleUrl)};`,
+    'const [appHome, mode, taskId, fixedId] = process.argv.slice(1);',
+    "process.stdout.write('ready\\n');",
+    'await new Promise((resolve) => { process.stdin.setEncoding(\'utf8\'); process.stdin.once(\'data\', () => resolve()); });',
+    'const store = createTaskStore({ appHome, idFactory: () => fixedId });',
+    'const send = (value) => process.stdout.write(JSON.stringify(value) + \'\\n\');',
+    'try {',
+    "  if (mode === 'create') {",
+    "    const task = store.create({ kind: 'duty_round', trigger: 'manual', configSnapshot: {} });",
+    "    send({ ok: true, task_id: task.task_id, state: task.state });",
+    '  } else {',
+    "    const task = store.transition(taskId, 'running');",
+    "    send({ ok: true, task_id: task.task_id, state: task.state });",
+    '  }',
+    '} catch (err) {',
+    '  send({ ok: false, name: err?.name, code: err?.code, message: String(err?.message ?? err) });',
+    '}',
+  ].join('\n')
+  const children = [0, 1].map(() => spawn(
+    process.execPath,
+    ['--input-type=module', '-e', script, appHome, mode, taskId, fixedId],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  ))
+  t.after(() => {
+    for (const child of children) {
+      if (child.exitCode === null) {
+        try { child.kill('SIGKILL') } catch { /* 已退出 */ }
+      }
+    }
+  })
+  return new Promise((resolve, reject) => {
+    const out = ['', '']
+    const errOut = ['', '']
+    const ready = [false, false]
+    const results = [null, null]
+    let done = 0
+    let settled = false
+    const finish = (err, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) {
+        for (const child of children) {
+          try { child.kill('SIGKILL') } catch { /* 已退出 */ }
+        }
+        reject(err)
+      } else {
+        resolve(value)
+      }
+    }
+    const timer = setTimeout(() => finish(new Error('race workers timed out')), 15000)
+    children.forEach((child, i) => {
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        out[i] += chunk
+        if (!ready[i] && out[i].includes('ready\n')) {
+          ready[i] = true
+          if (ready.every(Boolean)) {
+            for (const c of children) c.stdin.end('go\n')
+          }
+        }
+      })
+      child.stderr.on('data', (chunk) => { errOut[i] += chunk })
+      child.on('error', (err) => finish(err))
+      child.on('close', (code) => {
+        if (settled) return
+        if (code !== 0) return finish(new Error(`race worker ${i} exited ${code}: ${errOut[i]}`))
+        try {
+          const lines = out[i].trim().split('\n')
+          results[i] = JSON.parse(lines[lines.length - 1])
+        } catch (err) {
+          return finish(new Error(`race worker ${i} produced invalid output: ${out[i]} (${err.message})`))
+        }
+        done++
+        if (done === 2) finish(null, results)
+      })
+    })
+  })
+}
 
 // ───────────────────────── create / get / list basics ─────────────────────────
 
@@ -366,6 +453,80 @@ test('patch 拒绝保留字段与非法值，允许合法 result / error 形态'
   assert.deepEqual(f2.error, { code: 'error', message: 'plain failure' })
 })
 
+// ───────────────────────── cross-process locking / exclusive create ─────────────────────────
+
+test('跨进程并发 create 同一 ID：只有一个成功，另一个原子失败 task_exists', async (t) => {
+  const { root, home } = tempHome(t)
+  const id = '00000000-0000-4000-8000-000000000555'
+  const results = await raceWorkers(t, { appHome: home, mode: 'create', taskId: id, fixedId: id })
+  const successes = results.filter((result) => result.ok)
+  const failures = results.filter((result) => !result.ok)
+  assert.equal(successes.length, 1, JSON.stringify(results))
+  assert.equal(failures.length, 1, JSON.stringify(results))
+  assert.equal(successes[0].task_id, id)
+  assert.equal(successes[0].state, 'queued')
+  assert.equal(failures[0].code, 'task_exists')
+
+  const store = createTaskStore({ appHome: home, idFactory: () => id })
+  assert.equal(store.get(id).state, 'queued')
+  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${id}.json`])
+  assert.equal(existsSync(join(root, 'evil')), false)
+})
+
+test('跨进程并发 transition 同一边：只有一个成功，另一个被拒，不丢更新、不留锁', async (t) => {
+  const { home, store } = setup(t)
+  const task = store.create(baseCreate)
+  const results = await raceWorkers(t, { appHome: home, mode: 'transition', taskId: task.task_id, fixedId: task.task_id })
+  const successes = results.filter((result) => result.ok)
+  const failures = results.filter((result) => !result.ok)
+  assert.equal(successes.length, 1, JSON.stringify(results))
+  assert.equal(failures.length, 1, JSON.stringify(results))
+  assert.equal(successes[0].state, 'running')
+  assert.equal(failures[0].code, 'invalid_transition')
+
+  const after = store.get(task.task_id)
+  assert.equal(after.state, 'running')
+  assert.equal(typeof after.started_at, 'string')
+  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${task.task_id}.json`])
+})
+
+test('transition 使用排他锁：活锁等待超时报 lock_timeout 且不改记录；陈旧锁可回收', (t) => {
+  const { home, store } = setup(t)
+  const task = store.create(baseCreate)
+  const lockFile = join(home, 'tasks', `${task.task_id}.json.lock`)
+  writeFileSync(lockFile, 'other-owner', { encoding: 'utf8', mode: 0o600 })
+
+  const impatient = createTaskStore({ appHome: home, lockWaitMs: 0, idFactory: makeIds() })
+  assert.throws(() => impatient.transition(task.task_id, 'running'), (err) => {
+    assert.ok(err instanceof TaskStoreError)
+    assert.equal(err.code, 'lock_timeout')
+    return true
+  })
+  assert.equal(store.get(task.task_id).state, 'queued')
+  assert.equal(readFileSync(lockFile, 'utf8'), 'other-owner')
+
+  const old = new Date(Date.now() - 60_000)
+  utimesSync(lockFile, old, old)
+  const running = store.transition(task.task_id, 'running')
+  assert.equal(running.state, 'running')
+  assert.equal(existsSync(lockFile), false)
+  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${task.task_id}.json`])
+  assert.equal(store.list()[0].state, 'running')
+})
+
+test('createTaskStore 校验锁参数', (t) => {
+  const { home } = tempHome(t)
+  for (const options of [
+    { lockWaitMs: -1 },
+    { lockWaitMs: Number.NaN },
+    { lockStaleMs: 0 },
+    { lockStaleMs: 'x' },
+    { lockRetryMs: 0 },
+  ]) {
+    assert.throws(() => createTaskStore({ appHome: home, ...options }), TypeError, JSON.stringify(options))
+  }
+})
+
 // ───────────────────────── corrupt JSON ─────────────────────────
 
 test('损坏或结构非法的任务文件：get/transition 抛 corrupt_task，list 跳过，游标指针报错', (t) => {
@@ -500,6 +661,69 @@ test('create 快照与 transition patch 不含密钥或私信正文（写入文�
   const rawAfterFinish = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
   for (const needle of ['sk-patch-secret-19', 'sk-live-token-20', 'sk-live-21', 'usage-secret-22', 'Private usage 23', 'sk-error-24', 'bili-err-25', 'err-token-26', 'err-pass-27', 'err-pass-28', 'secret stack 29', 'sk-error-detail-30']) {
     assert.equal(rawAfterFinish.includes(needle), false, needle)
+  }
+})
+
+// ───────────────────────── additional redaction shapes ─────────────────────────
+
+test('裸 sk- 令牌、provider key 键名、auth/bearer/tokens 被脱敏或剔除；良性 key/token 字段保留', (t) => {
+  const { home, store } = setup(t)
+  const snapshot = {
+    keywords: ['rust'],
+    keySet: ['a', 'b'],
+    tokenCount: 5,
+    inputTokens: 10,
+    outputTokens: 5,
+    totalTokens: 15,
+    openaiKey: 'openai-secret-1',
+    deepseekKey: 'deepseek-secret-2',
+    biliKey: 'bili-secret-3',
+    openai_key: 'openai-secret-4',
+    auth: 'auth-secret-5',
+    biliAuth: 'bili-auth-secret-5b',
+    bearer: 'bearer-secret-6',
+    tokens: ['tokens-secret-7'],
+    authTokens: 'auth-tokens-secret-8',
+    nested: {
+      providerKey: 'provider-key-secret-9',
+      authHeader: 'auth-header-secret-10',
+      note: '裸令牌 sk-bare-1234567890 与 sk-proj-abcdefgh12345678 都要抹掉',
+    },
+  }
+  const task = store.create({ kind: 'duty_round', trigger: 'manual', configSnapshot: snapshot })
+  assert.deepEqual(task.config_snapshot, {
+    keywords: ['rust'],
+    keySet: ['a', 'b'],
+    tokenCount: 5,
+    inputTokens: 10,
+    outputTokens: 5,
+    totalTokens: 15,
+    nested: { note: '裸令牌 [REDACTED] 与 [REDACTED] 都要抹掉' },
+  })
+
+  const rawCreate = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  for (const secret of [
+    'openai-secret-1', 'deepseek-secret-2', 'bili-secret-3', 'openai-secret-4', 'auth-secret-5',
+    'bili-auth-secret-5b', 'bearer-secret-6', 'tokens-secret-7', 'auth-tokens-secret-8', 'provider-key-secret-9',
+    'auth-header-secret-10', 'sk-bare-1234567890', 'sk-proj-abcdefgh12345678',
+  ]) {
+    assert.equal(rawCreate.includes(secret), false, secret)
+  }
+
+  store.transition(task.task_id, 'running')
+  const finished = store.transition(task.task_id, 'completed', {
+    summary: '调用模型后发现裸 key sk-summary-1234567890 与深色密钥 sk-9876543210abcdef 泄漏',
+    error: { code: 'provider_error', message: 'upstream said sk-error-abcdef123456 invalid; retry with sk-1234567890abcdef' },
+  })
+  for (const text of [finished.result.summary, finished.error.message]) {
+    assert.equal(text.includes('sk-'), false, text)
+    assert.match(text, /\[REDACTED\]/)
+  }
+  const rawFinish = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  for (const secret of [
+    'sk-summary-1234567890', 'sk-9876543210abcdef', 'sk-error-abcdef123456', 'sk-1234567890abcdef',
+  ]) {
+    assert.equal(rawFinish.includes(secret), false, secret)
   }
 })
 
