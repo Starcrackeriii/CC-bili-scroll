@@ -12,7 +12,9 @@
 ## 它做什么
 
 - 按关键词（留空则用内置几组）搜近几天的视频，**逐条读字幕原文再判断**（不看摘要）；
-  没字幕的演示类视频会从 B站故事板抽帧看画面（独立版当前对值班轮图片通道采用明确降级，见下文）
+  没字幕的演示类视频原本会从 B站故事板抽帧看画面 —— **独立版当前值班轮的图片附件通道尚未接通**，
+  这类工具会明确返回元数据降级（`images_available: false`、`image_attached: false`、
+  `image_skip_reason: "image_channel_unavailable"`），不会假装看到画面，也不会把 base64 塞回文本
 - 写一份 Markdown 日报到 `out/<日期>.md`：每条含「为什么值得」+「它自己的一句话」；
   每条段首固定写成 `### BV号`，日报挑了几条就按这些标题行计数
 - 开着「自动评论」时，每轮发一条评论、**@ 你**一次（默认关闭；开启后仍有每轮/每日额度与幂等保护）
@@ -131,7 +133,7 @@ python -m venv "$env:APP_HOME\.venv"
 ### 把 `pythonPath` 指向 venv（并重启 daemon）
 
 配置项 `pythonPath` 默认是 `"python"`（系统 PATH 上的 python）。建议在 `<appHome>/config.json` 中把
-`pythonPath` 写成**绝对路径**，或等 daemon 运行后用 MCP `bili_config_update` 更新：
+`pythonPath` 写成**绝对路径**：
 
 ```json
 {
@@ -144,6 +146,18 @@ python -m venv "$env:APP_HOME\.venv"
   "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\dsh-bili-scroll\\.venv\\Scripts\\python.exe"
 }
 ```
+
+或等 daemon 运行后用 MCP `bili_config_update` 更新 —— **工具参数必须把字段包在 `patch` 里**：
+
+```json
+{
+  "patch": {
+    "pythonPath": "/home/<user>/.local/share/dsh-bili-scroll/.venv/bin/python"
+  }
+}
+```
+
+（Windows 把 `pythonPath` 换成上面的 `C:\\Users\\...\\Scripts\\python.exe` 即可。）
 
 **`pythonPath` 只在 daemon 启动时读取，改完必须重启 daemon。** daemon 启动时会把
 `mcp_server.py`、`asr.py`、`favops.py` 从包内铺到 `<appHome>/`（并维护可编辑的 `duty.md` 值班章程），
@@ -173,7 +187,8 @@ daemon 运行后调用 MCP 工具：
 - `bili_setup`：只读就绪探针（`mode: "probe"`, `probeOnly: true`, `started: false`）—— 检查
   `mcp_server.py` 是否已铺好、`pythonPath` 是否可执行、`import mcp, bilibili_api` 是否通过；
   **不会安装或启动安装**。依赖缺失时请回到本节手动安装。
-- `bili_check` / `bili_selfcheck`：逐项检查配置、Python、运行时脚本、B 站登录、Provider、daemon/任务存储。
+- `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
+  附带 daemon 状态与任务存储可读性。
 - `bili_diagnose` / CLI `dsh-bili-scroll diagnose`：输出脱敏诊断信息。
 
 ## 启动常驻 daemon
@@ -313,11 +328,11 @@ app home（默认位置见上）里主要包括：
   duty.md                     # 可编辑的值班章程（升级规则见下）
   state/state.json            # 运行状态（配额、去重、锁等）
   tasks/<task-id>.json        # 持久化任务记录与状态
-  conversations/<owner>.json  # 按主人隔离的有限私信上下文（可清除）
+  conversations/<owner-key>.json  # 按主人 UID 哈希隔离的有限私信上下文（可清除）
   out/YYYY-MM-DD.md           # 日报
   digest/YYYY-MM.md           # 月归档
   seen.md                     # 判重/投递记录
-  reports/                    # 每条视频笔记（若有）
+  reports/                    # 旧版/迁移的每条视频笔记（独立版只读读取，不再新建）
   .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
 ```
 

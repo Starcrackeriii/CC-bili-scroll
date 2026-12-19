@@ -167,7 +167,9 @@ exit /b %ERRORLEVEL%
 
 这样任务里只需要指向这个 `.cmd`，密钥既不在任务参数里也不在工作目录里；`daemon.log` 用于查看
 stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开）。如果想用用户环境变量，把 `set /p`
-那段删掉即可。
+那段删掉即可。注意包装脚本里的 `APP_HOME` 只用于定位密钥文件和日志；如果通过用户环境变量设置了自定义
+`BILI_DUTY_HOME`，请让 `APP_HOME`（或脚本里显式 `set "BILI_DUTY_HOME=..."`）指向同一个 daemon app home，
+否则日志/密钥文件位置会和 daemon 实际数据目录不一致。
 
 本地 MCP bearer 令牌不需要在这里配置：daemon 启动时自动生成到 `<appHome>\secrets\local-token`
 （与 `secrets\provider.key` 分开），由 stdio 桥接进程自动读取；**不要打印或复制它**。
@@ -196,10 +198,12 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
      （可按需增大；任务计划程序的失败重启次数有上限，持续崩溃请看日志并修复，而不是无限重试）。
    - **取消勾选**“如果任务运行时间超过以下时间，停止任务”（重要：daemon 需要长期运行）。
    - **如果任务已经在运行，则新实例应用于**：选择 **不启动新实例（Do not start a new instance）**。
-   - 按笔记本使用习惯取消“只有在计算机使用交流电源时才启动任务”和“切换到电池电源时停止”。
-6. **条件（Conditions）**：按需取消电源相关勾选；唤醒/网络条件不是必须的。
+6. **条件（Conditions）**：如使用笔记本，取消勾选“只有在计算机使用交流电源时才启动任务”和
+   “如果计算机改用电池电源，则停止”；唤醒/网络条件不是必须的。
 7. 保存任务。右键任务 → **运行（Run）** 做一次手动测试。
-8. 打开任务计划程序“上次运行结果”应为 `0x0`，状态为“正在运行”；然后用 MCP 客户端调用
+8. 打开任务计划程序查看任务：状态应为 **“正在运行”**；长运行任务在运行中的“上次运行结果”通常显示
+   **`0x41301`**（The task is currently running，**正常**）。`0x0` 只表示最近一次运行已正常退出
+   （例如你手动停止或前台测试退出后），不是 daemon 运行中的预期值。然后用 MCP 客户端调用
    `bili_status` 确认 daemon 正常（见第 5 节）。
 
 > 任务只在用户登录后运行；本仓库当前不提供“未登录/开机即运行”的 Windows Service 安装方式。
@@ -214,7 +218,21 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
    凭证只写入 `<appHome>\bili_credential.json` 并尽力收紧为当前用户可读；工具结果不返回凭证内容。
    用 `bili_whoami` 确认登录身份。
 2. **内置 Provider 配置**：`providerBaseUrl`、`providerModel`、`providerSupportsImages`、
-   `allowInsecureLocalProvider` 放在 `<appHome>\config.json`，推荐通过 MCP `bili_config_update` 更新：
+   `allowInsecureLocalProvider` 放在 `<appHome>\config.json`，推荐通过 MCP `bili_config_update` 更新
+   （工具参数必须带 `patch` 包装，顶层 `additionalProperties: false`，不能直接传裸字段对象）：
+
+   ```json
+   {
+     "patch": {
+       "providerBaseUrl": "https://api.example.com/v1",
+       "providerModel": "your-model-name",
+       "providerSupportsImages": false,
+       "allowInsecureLocalProvider": false
+     }
+   }
+   ```
+
+   如果停掉 daemon 后直接编辑 `<appHome>\config.json`，则直接写以下字段（不需要 `patch` 包装）：
 
    ```json
    {
@@ -254,12 +272,30 @@ schtasks.exe /Run /TN "dsh-bili-scroll daemon"
 schtasks.exe /End /TN "dsh-bili-scroll daemon"
 ```
 
-- 任务计划程序的“结束”会终止进程树，相当于强制停止，可能来不及走 daemon 的优雅停止流程
-  （停止调度、协作取消在途任务、关闭 HTTP/Python 子进程、释放锁）。请尽量避免在公开评论或私信
-  发送途中结束任务；如要测试优雅停止，可在前台终端运行 `node ...\bin\dsh-bili-scroll.mjs daemon`，
-  用 `Ctrl+C` 触发 `SIGINT` 优雅停止。
-- 强制结束后的下次启动：陈旧服务锁会按 PID 存活/超时回收；上次运行中未完成的任务会标记为
-  `failed/interrupted`，不会重复执行已记录的私信/评论投递。若任务反复崩溃，查看日志与事件历史。
+- 任务计划程序的“结束”（或 `schtasks /End`）会终止任务进程，属于**强制停止**，可能来不及走
+  daemon 的优雅停止流程（停止调度、协作取消在途任务、关闭 HTTP/Python 子进程、释放锁）。
+  请尽量避免在公开评论或私信发送途中结束任务；如要测试优雅停止，可在前台终端运行
+  `node ...\bin\dsh-bili-scroll.mjs daemon`，用 `Ctrl+C` 触发 `SIGINT` 优雅停止。
+- ⚠️ **使用方式 B 的 `cmd.exe /c start-daemon.cmd` 包装脚本时**：任务计划程序“结束”任务可能只结束
+  `cmd.exe`，而它启动的 `node.exe` 子进程可能继续存活（成为孤儿进程，仍持有服务锁）。此时 daemon
+  仍在运行，下一次启动会因锁被活进程持有而报 `another daemon is already running`，**不会**被当成
+  陈旧锁回收。结束任务后请确认没有残留 daemon；可在 PowerShell 中按命令行筛选并结束对应 PID：
+
+  ```powershell
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+    Where-Object { $_.CommandLine -like '*dsh-bili-scroll.mjs*daemon*' } |
+    Select-Object ProcessId, CommandLine
+  # 确认只命中本 daemon 后，按 PID 结束（不要盲目 taskkill /IM node.exe，可能杀掉别的 Node 进程）
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+    Where-Object { $_.CommandLine -like '*dsh-bili-scroll.mjs*daemon*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId }
+  # 或：taskkill /PID <PID> /T /F
+  ```
+
+  也可在任务管理器详细信息里按命令行找到对应的 `node.exe` 结束。
+- 若 daemon 进程确实已退出（包括直接以 `node.exe` 为任务操作或上述残留已清理），下次启动时
+  陈旧服务锁会按 PID 存活/超时回收；上次运行中未完成的任务会标记为 `failed/interrupted`，
+  不会重复执行已记录的私信/评论投递。若任务反复崩溃，查看日志与事件历史。
 
 **状态**
 
@@ -277,7 +313,8 @@ schtasks.exe /Query /TN "dsh-bili-scroll daemon" /V /FO LIST
 ```
 
 通过 MCP 客户端：`bili_status`（服务/Provider/自动化/最近任务）、`bili_check`（逐项检查）、
-`bili_selfcheck`、`bili_diagnose`、`bili_setup`（只读就绪探针，不安装依赖）。
+`bili_selfcheck`（在 check 基础上附带 daemon 状态与任务存储可读性）、`bili_diagnose`、
+`bili_setup`（只读就绪探针，不安装依赖）。
 
 **日志**
 

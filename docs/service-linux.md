@@ -153,8 +153,6 @@ ls -l "$HOME/.config/dsh-bili-scroll/env"   # 应为 -rw-------
 [Unit]
 Description=dsh-bili-scroll resident MCP daemon
 Documentation=https://github.com/c1overzz/dsh-bili-scroll
-After=network-online.target
-Wants=network-online.target
 
 [Service]
 Type=simple
@@ -241,7 +239,20 @@ systemctl --user disable --now dsh-bili-scroll
    `state: "ok"`。凭证只写入 `<appHome>/bili_credential.json`（登录时自动收紧权限），工具结果不返回凭证。
    可用 `bili_whoami` 确认登录身份。
 2. **Provider 配置**：`BILI_AGENT_API_KEY` 已在环境文件中；base URL / model / 图片能力属于普通配置，
-   推荐用 MCP `bili_config_update` 写入（或停 daemon 后编辑 `<appHome>/config.json`）：
+   推荐用 MCP `bili_config_update` 写入（`patch` 包装是工具参数要求的必填外层）：
+
+   ```json
+   {
+     "patch": {
+       "providerBaseUrl": "https://api.example.com/v1",
+       "providerModel": "your-model-name",
+       "providerSupportsImages": false,
+       "allowInsecureLocalProvider": false
+     }
+   }
+   ```
+
+   也可以停 daemon 后直接编辑 `<appHome>/config.json`；此时字段不需要 `patch` 包装，直接写：
 
    ```json
    {

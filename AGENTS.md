@@ -122,7 +122,7 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 | `DSH_HOME` | 旧 DSH 家目录；`migrate` 默认读 `$DSH_HOME/bili-duty`。 |
 
 配置/数据布局：`<appHome>/config.json`、`bili_credential.json`、`secrets/local-token`、`duty.md`、
-`state/state.json`、`tasks/<id>.json`、`conversations/<owner>.json`、`out/`、`digest/`、`seen.md`、`reports/`；
+`state/state.json`、`tasks/<id>.json`、`conversations/<owner-key>.json`、`out/`、`digest/`、`seen.md`、`reports/`；
 运行时脚本（`mcp_server.py`/`asr.py`/`favops.py`）由 daemon 启动时铺入。**绝不把用户数据写进包目录**。
 
 ## 安全不变量（改代码必须守住）
