@@ -31,7 +31,7 @@ node --version
 
 ### 手动安装 Python / uv 依赖（必读）
 
-本产品**不包含**旧 DSH 设置页的自动安装器；`bili_setup` 只做只读就绪检查，不会安装依赖。
+本产品**不包含**早期版本设置页的自动安装器；`bili_setup` 只做只读就绪检查，不会安装依赖。
 请手动创建虚拟环境并安装 `vendor\bilibili-mcp\requirements.txt`（Python 3.10+，推荐 3.12；
 3.14+ 可能缺少部分依赖的 wheel）：
 
@@ -53,8 +53,8 @@ python -m venv "$env:APP_HOME\.venv"
 & "$env:APP_HOME\.venv\Scripts\python.exe" -c "import bilibili_api, mcp, qrcode, PIL; print('imports ok')"
 ```
 
-把 `pythonPath` 设为 venv 的绝对路径（推荐先写进 `<appHome>\config.json`，或 daemon 运行后通过
-MCP `bili_config_update` 更新）：
+把 `pythonPath` 设为 venv 的绝对路径（推荐先写进 `<appHome>\config.json`，或在 daemon 运行后通过
+MCP `bili_config_update` 更新；直接编辑 `config.json` 时内容如下，不需要 `patch` 包装）：
 
 ```json
 {

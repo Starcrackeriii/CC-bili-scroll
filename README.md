@@ -49,7 +49,8 @@
   [service-windows.md](docs/service-windows.md)
 
 ```bash
-# 从 npm 全局安装（发布包名 dsh-bili-scroll），提供 dsh-bili-scroll 命令
+# 从 npm 全局安装（发布包名 dsh-bili-scroll，独立 MCP 服务包），提供 dsh-bili-scroll 命令
+# 若 npm 上的版本尚未更新到本独立版，请改用下面的源码安装方式
 npm install -g dsh-bili-scroll
 
 # 或从本仓库安装/使用
@@ -73,12 +74,12 @@ dsh-bili-scroll provider check            检查 Provider 配置（只报字段�
 dsh-bili-scroll --help                    显示帮助
 ```
 
-> 升级/安装旧版 DSH 插件的说明已废弃：本产品不再通过 `dsh plugin add` 安装，也不再提供 DSH 设置页。
+> 旧版 DSH 插件的安装方式已不再适用；本产品不提供 DSH 设置页，也不作为 DSH 插件加载。
 > 旧 DSH 插件用户请先看下面的「从旧 DSH 插件迁移」。
 
 ## 手动安装 Python / uv 依赖（必读）
 
-**`bili_setup` 是只读就绪探针，不会自动安装任何东西。** 旧 DSH 插件设置页里的
+**`bili_setup` 是只读就绪探针，不会自动安装任何东西。** 早期版本设置页里的
 「装主依赖 / 装转写依赖」安装器没有移植到独立版；请手动创建虚拟环境并安装依赖。
 
 主运行时依赖见 [`vendor/bilibili-mcp/requirements.txt`](vendor/bilibili-mcp/requirements.txt)：
@@ -336,7 +337,7 @@ app home（默认位置见上）里主要包括：
   .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
 ```
 
-运行数据、凭证、报告、日志**绝不写进插件包/安装目录**。`duty.md` 的升级规则：你改过的版本会保留，
+运行数据、凭证、报告、日志**绝不写进包安装目录**。`duty.md` 的升级规则：你改过的版本会保留，
 新版另存为 `duty.md.new` 由你手动合并；未改过则随升级自动更新（`charter.sha256` 记账）。
 
 ## 从旧 DSH 插件迁移

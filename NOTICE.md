@@ -1,6 +1,6 @@
 # 第三方代码与署名说明
 
-本插件（`dsh-bili-scroll` / 刷B站）本体以 **MIT** 协议发布，正文见仓库根目录的 `LICENSE`。
+本产品（`dsh-bili-scroll` / 刷B站，独立 MCP 服务与 daemon）本体以 **MIT** 协议发布，正文见仓库根目录的 `LICENSE`。
 
 ## 内含第三方代码
 

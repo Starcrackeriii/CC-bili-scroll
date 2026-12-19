@@ -30,7 +30,7 @@ nvm/fnm 等版本管理器安装的 node 请写它的绝对路径。
 
 ### 手动安装 Python / uv 依赖（必读）
 
-本产品**没有**旧 DSH 插件设置页里的自动安装器；`bili_setup` 只是只读就绪探针，不会安装任何包。
+本产品**没有**早期版本设置页里的自动安装器；`bili_setup` 只是只读就绪探针，不会安装任何包。
 主运行时依赖 `vendor/bilibili-mcp/requirements.txt`，需要 Python 3.10+（仓库实践推荐 3.12；3.14+ 可能缺少部分依赖的 wheel），
 并建议把虚拟环境放在 app home 下：
 
@@ -54,8 +54,9 @@ python3 -m venv "$APP_HOME/.venv"
 "$APP_HOME/.venv/bin/python" -c 'import bilibili_api, mcp, qrcode, PIL; print("imports ok")'
 ```
 
-把 `pythonPath` 指到这个 venv 的解释器（**绝对路径**）。可以写进 `<appHome>/config.json`，或在 daemon
-运行后通过 MCP `bili_config_update` 更新：
+把 `pythonPath` 指到这个 venv 的解释器（**绝对路径**）。直接编辑 `<appHome>/config.json` 时内容如下
+（不需要 `patch` 包装）；也可以在 daemon 运行后通过 MCP `bili_config_update` 更新
+（工具参数为 `{ "patch": { "pythonPath": "..." } }`）：
 
 ```json
 {
@@ -68,7 +69,7 @@ python3 -m venv "$APP_HOME/.venv"
 > 它只报告结果，不负责安装。
 
 可选：本地转写（`transcribe: true`）使用独立环境 `<appHome>/.venv-asr`，daemon 以该目录是否存在判定
-`asrInstalled`。需要手动安装（见 `lib/asr.py` 与旧版安装逻辑的包约束）：
+`asrInstalled`。需要手动安装（依赖约束见 `lib/asr.py` 顶部说明）：
 
 ```bash
 uv venv --seed --python 3.12 "$APP_HOME/.venv-asr"

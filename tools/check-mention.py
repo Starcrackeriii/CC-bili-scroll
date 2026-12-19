@@ -6,7 +6,8 @@
 模型写中文时习惯在 @ 后面加一个空格，所以发送前统一压一遍。
 
 用法：
-    <家目录>/.venv/Scripts/python.exe tools/check-mention.py
+    <appHome>/.venv/bin/python tools/check-mention.py          # Linux
+    <appHome>\\.venv\\Scripts\\python.exe tools/check-mention.py  # Windows
 （要和 tools/check-vision.py 一样的 venv，因为要 import 那个 vendored 脚本）
 """
 import os

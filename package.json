@@ -1,13 +1,13 @@
 {
   "name": "dsh-bili-scroll",
   "version": "2.5.0",
-  "description": "DSH 插件：每天替你刷一轮 B站 —— 读字幕挑出值得的、写一份日报，值得的就 @ 你",
+  "description": "独立 MCP 服务与常驻 daemon：每天替你刷一轮 B站 —— 读字幕挑出值得的、写一份日报，值得的按配置 @ 你，并可选监听/回复账号主人私信",
   "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness",
     "bilibili",
     "mcp",
+    "mcp-server",
+    "automation",
+    "agent-core",
     "duty"
   ],
   "repository": {
@@ -20,25 +20,23 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "index.js",
+  "main": "server/daemon.mjs",
   "bin": {
     "dsh-bili-scroll": "./bin/dsh-bili-scroll.mjs"
   },
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
+    ".": "./server/daemon.mjs",
     "./package.json": "./package.json"
   },
   "files": [
-    "profile-template",
-    "index.js",
-    "client.js",
-    "cordis.patch.yml",
     "bin",
     "lib",
     "server",
     "prompts",
     "vendor",
+    "docs/mcp-clients.md",
+    "docs/service-linux.md",
+    "docs/service-windows.md",
     "README.md",
     "AGENTS.md",
     "selfcheck.mjs",
@@ -48,40 +46,13 @@
     "CONTRIBUTORS.md"
   ],
   "engines": {
-    "dsh": ">=0.1.7-rc.1",
     "node": ">=22"
   },
   "scripts": {
     "test": "node --test"
   },
-  "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "*",
-    "@deepseek-ai/schemastery": "*"
-  },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.1",
     "@modelcontextprotocol/sdk": "1.32.2"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-tools": {
-      "optional": true
-    },
-    "@deepseek-ai/schemastery": {
-      "optional": true
-    }
-  },
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
-      ]
-    }
   },
   "publishConfig": {
     "access": "public",

@@ -14,7 +14,7 @@
 ## 帮用户安装/配置时，按这个顺序
 
 1. **前提**：Node.js ≥ 22；以及 **Python 3.10+ 或 `uv`**（B 站后端依赖）。**本产品不会自动安装依赖** ——
-   旧 DSH 插件的设置页安装器没有移植；`bili_setup` 只是只读就绪探针（`probeOnly: true`、
+   早期版本设置页里的自动安装器没有移植；`bili_setup` 只是只读就绪探针（`probeOnly: true`、
    `started: false`），不会下载/安装任何东西。
    - 引导用户按 `README.md` 的「手动安装 Python / uv 依赖」：
      在 app home（默认 Linux `~/.local/share/dsh-bili-scroll`，Windows `%LOCALAPPDATA%\dsh-bili-scroll`，
@@ -86,10 +86,11 @@
 - `docs/` —— `mcp-clients.md`、`service-linux.md`、`service-windows.md`，以及 `superpowers/` 下的设计与计划稿。
 - `test/` —— Node `node:test` 测试（`npm test` 即 `node --test`）：daemon 集成、MCP server/tools/bridge、
   automation、state/task/conversation、actions/history、data-migration、local-auth/lock、provider、updater、
-  duty-context/duty-dm/persona、app-home/config-store 等。
-- **旧 DSH 插件遗留**：`index.js`、`client.js`、`cordis.patch.yml`、`profile-template/`、`lib/hostdeps.mjs`、
-  `selfcheck.mjs`、`tools/`、`lib/uvfetch.mjs` 等已被独立版取代，只待收尾清理；**不要把新功能加进这些旧入口**，
-  也不要让新代码 import DSH 运行时/上下文。
+  duty-context/duty-dm/persona、app-home/config-store 等（不随 npm 包发布）。
+- `selfcheck.mjs` —— 独立包预检：检查 `package.json` 元数据与运行时无 DSH/旧入口 import，并在临时 app home +
+  回环临时端口上真启动一次 daemon，经 MCP SDK 握手、`tools/list`、调用 `bili_status` 后优雅停止。
+- `tools/check-vision.py`、`tools/check-mention.py` —— vendored `mcp_server.py` 纯函数回归检查（用 app home
+  的 `.venv` 解释器运行，不需要联网/账号；不随 npm 包发布）。
 
 ## 常用命令与环境变量
 
@@ -105,6 +106,8 @@ node bin/dsh-bili-scroll.mjs provider check
 
 # 全量测试（当前基线：487 pass / 1 skip；1 个 Windows-only skip 正常）
 npm test
+# 独立包预检（不碰真实 app home / 凭证）
+node selfcheck.mjs
 # 定向测试示例
 node --test test/daemon.integration.test.mjs
 node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-tool-definitions.test.mjs
@@ -159,4 +162,5 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
   审批提示与超时行为不同，稳定契约是工具 schema/输出/错误码。
 - **Windows**：只文档化任务计划程序，不提供 Windows Service；强制结束任务可能跳过优雅排空，重启会恢复
   陈旧锁并把中断任务标记为失败/取消。
-- **旧 DSH 插件环境问题不再适用**；如旧用户迁移后仍有问题，按独立版 daemon 日志/`diagnose` 排查。
+- **旧版 DSH 插件环境问题（设置页不出现、桌面版激活失败等）不再适用**；迁移用户如仍有问题，按独立版
+  daemon 日志/`diagnose` 排查。

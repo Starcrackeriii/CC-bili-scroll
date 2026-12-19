@@ -1,7 +1,8 @@
 """看图工具里那几个纯函数的回归检查（不联网）。
 
-跑法（用插件自己的 venv，里面已经有 mcp / bilibili_api / Pillow）：
-    <家目录>/.venv/Scripts/python.exe tools/check-vision.py
+跑法（用 app home 的 `.venv` 解释器，里面已有 mcp / bilibili_api / Pillow）：
+    <appHome>/.venv/bin/python tools/check-vision.py          # Linux
+    <appHome>\\.venv\\Scripts\\python.exe tools/check-vision.py  # Windows
 
 钉住两件踩过的事：
   · B 站给的封面地址是 http:// 时必须升成 https（否则带着登录凭据走明文）

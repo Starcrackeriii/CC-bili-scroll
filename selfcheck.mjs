@@ -1,126 +1,155 @@
 /**
- * selfcheck.mjs —— 插件的"预检"：**两个半端都在本地真跑一遍**，不靠"重启一次才知道错哪"
+ * selfcheck.mjs —— 独立 MCP 服务包的本地预检
+ * ============================================================================
+ * 不依赖 DSH、不碰真实 app home / 凭证 / 网络：
+ *   ① 检查 package.json 元数据（MCP/daemon 入口、bin、依赖固定版本、不应再有 DSH 字段）；
+ *   ② 检查包内运行时 JS 没有 DSH 专属依赖或旧入口 import；
+ *   ③ 在临时 app home + 回环临时端口上真启动一次 daemon，用官方 MCP SDK 客户端
+ *      Streamable HTTP 握手、tools/list、调用 bili_status，然后优雅停止并清理临时目录。
  *
- * 为什么要有它（2026-10-14 连栽两次，都是重启后翻 `.dsh-web.err.log` 才发现）：
- *   ① `config` 的值是对象 ⇒ 定时器里 TypeError ⇒ **把整个 dsh 带走**；
- *   ② `parameters.patch` 是 `{ type:'object' }` ⇒ `defineTool` 抛 JsonSchemaError ⇒ **插件整条不激活**。
- *
- * 用法：`node --import ./tools/register.mjs selfcheck.mjs`（解析钩子见 tools/host-resolver.mjs）
- * 退出码：0 = 两个半端都正常；1 = 有问题（宿主里就会 "entry did not activate" / 设置页空白）
+ * 用法：`node selfcheck.mjs`
+ * 退出码：0 = 通过；1 = 有问题
+ * ============================================================================
  */
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SANDBOX_HOME = join(tmpdir(), 'dsh-bili-scroll-selfcheck')
+const ROOT = path.dirname(fileURLToPath(import.meta.url))
+const failures = []
 const fail = (msg, e) => {
-  console.error(`\n✗ ${msg}`)
-  if (e) console.error(`  ${e?.name}: ${e?.message}`)
+  failures.push(msg)
+  console.error(`✗ ${msg}`)
+  if (e) console.error(`  ${e?.name ?? 'Error'}: ${e?.message ?? e}`)
   const frame = String(e?.stack ?? '').split('\n').slice(1, 4).join('\n')
   if (frame) console.error(frame)
-  process.exit(1)
+}
+const check = (cond, msg) => {
+  if (cond) console.log(`✓ ${msg}`)
+  else fail(msg)
 }
 
-/* ────────────── ① host 半端：假 ctx 上真跑 apply() ────────────── */
-
-let mod
-try {
-  mod = await import('./index.js')
-} catch (e) {
-  fail('连 import index.js 都失败（依赖没解析？检查 tools/host-resolver.mjs）', e)
-}
-
-const registered = []
-const fakeCtx = {
-  // ⭐ 宿主给的是**函数**（`dshHomePath(...segments)`），这里照样给函数 —— 别用字符串
-  get: (k) => (k === 'dshHomePath' ? (...seg) => join(SANDBOX_HOME, ...seg) : undefined),
-  logger: { info: () => {}, warn: () => {} },
-  tools: { register: (t) => { registered.push(t?.name ?? String(t)); return t } },
-  webServer: { register: () => ({ dispose() {} }) },
-  effect: (fn) => { try { return fn() } catch { return undefined } },
-  settings: { register: () => ({}) },
-  slots: { inject: () => {}, register: () => ({}) },
-}
-
-try { rmSync(SANDBOX_HOME, { recursive: true, force: true }) } catch { /* 清不掉就留着 */ }
-mkdirSync(SANDBOX_HOME, { recursive: true })
+let started = null
+let home = null
+let client = null
+let exitCode = 0
 
 try {
-  mod.apply(fakeCtx, {})
-} catch (e) {
-  fail('host 半端 apply() 抛错了 —— 宿主里就是那句 `warning: 1 entry did not activate`', e)
-}
-console.log(`✓ host 半端 OK：name=${mod.name}  inject=${JSON.stringify(mod.inject)}  工具 ${registered.length} 个`)
-for (const n of registered) console.log(`    - ${n}`)
+  /* ────────────── ① package.json ────────────── */
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  check(pkg.type === 'module', 'package.json：type = module')
+  check(typeof pkg.main === 'string' && existsSync(path.join(ROOT, pkg.main)), `package.json：main 指向存在的入口（${pkg.main}）`)
+  check(pkg.exports && typeof pkg.exports['.'] === 'string' && existsSync(path.join(ROOT, pkg.exports['.'])), 'package.json：exports["."] 指向存在的入口')
+  check(Boolean(pkg.exports && pkg.exports['./package.json'] === './package.json'), 'package.json：保留 ./package.json 导出')
+  check(!pkg.exports || pkg.exports['./client'] === undefined, 'package.json：不再导出 DSH ./client')
+  const binPath = typeof pkg.bin?.['dsh-bili-scroll'] === 'string' ? pkg.bin['dsh-bili-scroll'] : ''
+  check(binPath && existsSync(path.join(ROOT, binPath)), `package.json：bin dsh-bili-scroll 指向存在的文件（${binPath}）`)
+  if (binPath) {
+    const stat = statSync(path.join(ROOT, binPath))
+    const firstLine = readFileSync(path.join(ROOT, binPath), 'utf8').split('\n')[0]
+    check(firstLine.startsWith('#!'), 'bin 入口带 shebang')
+    if (process.platform !== 'win32') check((stat.mode & 0o111) !== 0, 'bin 入口可执行')
+  }
+  check(pkg.dependencies?.['@modelcontextprotocol/sdk'] === '1.32.2', 'package.json：@modelcontextprotocol/sdk 固定 1.32.2')
+  check(Object.keys(pkg.dependencies ?? {}).length === 1, 'package.json：运行时依赖只剩 MCP SDK')
+  check(!pkg.dsh && !pkg.peerDependencies && !pkg.peerDependenciesMeta, 'package.json：无 DSH 插件/peer 元数据')
+  check(!Object.keys(pkg.dependencies ?? {}).some((name) => name.startsWith('@deepseek-ai/')), 'package.json：无 @deepseek-ai/* 依赖')
+  check(pkg.engines?.node === '>=22' && !pkg.engines?.dsh, 'package.json：仅要求 Node >=22')
+  const files = Array.isArray(pkg.files) ? pkg.files : []
+  for (const required of ['bin', 'lib', 'server', 'prompts', 'vendor', 'README.md', 'LICENSE', 'NOTICE.md']) {
+    check(files.includes(required), `package.json：files 包含 ${required}`)
+  }
+  for (const legacy of ['index.js', 'client.js', 'cordis.patch.yml', 'profile-template']) {
+    check(!files.includes(legacy), `package.json：files 不再包含旧 DSH 文件 ${legacy}`)
+  }
 
-/* ────────────── ② client 半端：假 window.__ModuleLoader__ 上真跑 factory() ────────────── */
+  /* ────────────── ② 运行时源码不引用 DSH / 旧入口 ────────────── */
+  const walkJs = (dir) => {
+    const out = []
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) out.push(...walkJs(full))
+      else if (entry.isFile() && /\.(?:mjs|js)$/.test(entry.name)) out.push(full)
+    }
+    return out
+  }
+  const runtimeFiles = ['bin', 'server', 'lib']
+    .map((dir) => path.join(ROOT, dir))
+    .filter((dir) => existsSync(dir))
+    .flatMap(walkJs)
+  const forbiddenSpecifier = /^(?:@deepseek-ai\/|(?:\.\.?\/)+(?:lib\/)?(?:hostdeps|uvfetch|diagnose|uid)\.mjs$|(?:\.\.?\/)+(?:client|index)\.js$)/m
+  const importRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g
+  let badImports = []
+  for (const file of runtimeFiles) {
+    const text = readFileSync(file, 'utf8')
+    for (const match of text.matchAll(importRe)) {
+      if (forbiddenSpecifier.test(match[1])) badImports.push(`${path.relative(ROOT, file)} -> ${match[1]}`)
+    }
+  }
+  check(badImports.length === 0, `运行时 JS 无 DSH/旧入口 import（扫描 ${runtimeFiles.length} 个文件）${badImports.length ? `：${badImports.join('; ')}` : ''}`)
+  for (const asset of ['vendor/bilibili-mcp/mcp_server.py', 'lib/asr.py', 'lib/favops.py', 'prompts/duty.md']) {
+    check(existsSync(path.join(ROOT, asset)), `包含运行时资源 ${asset}`)
+  }
 
-const pkg = JSON.parse(readFileSync('./package.json', 'utf8'))
-let loaded = null
-const prevWindow = globalThis.window
-globalThis.window = { __ModuleLoader__: { load: (spec) => { loaded = spec } } }
-try {
-  await import(`./client.js?selfcheck=${Date.now()}`)
-} catch (e) {
-  globalThis.window = prevWindow
-  fail('client.js 一 import 就抛错（浏览器里会是一片空白）', e)
-}
-globalThis.window = prevWindow
+  /* ────────────── ③ 临时 daemon + MCP SDK 握手 ────────────── */
+  const { startDaemon } = await import('./server/daemon.mjs')
+  const { loadOrCreateLocalToken } = await import('./lib/local-auth.mjs')
+  const { REQUIRED_TOOL_NAMES } = await import('./lib/mcp-tool-definitions.mjs')
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
 
-if (!loaded) fail('client.js 没有调用 window.__ModuleLoader__.load({...}) —— 那它不会被挂上')
-if (loaded.id !== pkg.name) fail(`client.js 的 id（${loaded.id}）必须等于 package.json 的 name（${pkg.name}）`)
-if (typeof loaded.factory !== 'function') fail('client.js 的 load({...}) 里没有 factory 函数')
-
-const fakeReact = {
-  createElement: (...a) => ({ tag: a[0], props: a[1] }),
-  useState: (v) => [v, () => {}],
-  useEffect: () => {},
-  Fragment: 'Fragment',
-}
-let clientMod
-try {
-  clientMod = loaded.factory((name) => {
-    if (name === 'react') return fakeReact
-    throw new Error(`client.js require 了没预料到的包：${name}`)
+  home = mkdtempSync(path.join(tmpdir(), 'dsh-bili-scroll-selfcheck-'))
+  const logs = []
+  const push = (level) => (...args) => logs.push(`${level}: ${args.map(String).join(' ')}`)
+  started = await startDaemon({
+    appHome: home,
+    env: {},
+    port: 0,
+    logger: { info: push('info'), warn: push('warn'), error: push('error'), debug: push('debug'), log: push('log') },
   })
-} catch (e) {
-  fail('client.js 的 factory(require) 抛错', e)
-}
-if (typeof clientMod?.apply !== 'function') fail('client.js 的 factory 必须返回带 apply() 的对象')
+  check(started.ok === true, 'daemon 在临时 app home 启动成功')
+  check(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(started.endpoint ?? ''), `daemon 仅监听回环临时端口（${started.endpoint}）`)
+  const token = loadOrCreateLocalToken({ appHome: home })
+  check(typeof token === 'string' && token.length > 0, '本地 bearer 令牌已生成')
+  check(!logs.join('\n').includes(token), '日志未泄露本地令牌')
 
-// 真调一次 apply（假 DOM + 假 slots），把拼错的名字、漏掉的 ctx 方法都逼出来
-const slotsReg = []
-const styleNodes = []
-const prevDoc = globalThis.document
-const prevWin2 = globalThis.window
-// ⭐ 2026-10-31（PR #111 起）：apply 会往 window / document 挂事件监听（工作区缓存失效）——
-//    真实浏览器里这两个一定在；假环境里没有就会 TypeError。这里补一套最小的。
-globalThis.window = { addEventListener() {}, removeEventListener() {} }
-globalThis.document = {
-  createElement: () => ({ setAttribute() {}, remove() {}, textContent: '' }),
-  head: { appendChild: (n) => styleNodes.push(n) },
-  addEventListener() {}, removeEventListener() {}, hidden: false,
-}
-try {
-  clientMod.apply({
-    effect: (fn) => { try { return fn() } catch { return undefined } },
-    slots: {
-      inject: (name, fn) => { fn() },
-      register: (opts, Component) => { slotsReg.push({ ...opts, hasComponent: typeof Component === 'function' }); return {} },
-    },
+  const transport = new StreamableHTTPClientTransport(new URL(started.endpoint), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
   })
-} catch (e) {
-  globalThis.document = prevDoc
-  globalThis.window = prevWin2
-  fail('client.js 的 apply(ctx) 抛错', e)
+  client = new Client({ name: 'dsh-bili-scroll-selfcheck', version: pkg.version ?? '0.0.0' })
+  await client.connect(transport)
+  const listed = await client.listTools()
+  const names = listed.tools.map((tool) => tool.name)
+  const missing = REQUIRED_TOOL_NAMES.filter((name) => !names.includes(name))
+  check(missing.length === 0, `MCP tools/list 返回 ${names.length} 个工具（必需工具齐全）${missing.length ? `，缺少：${missing.join(', ')}` : ''}`)
+  const status = await client.callTool({ name: 'bili_status', arguments: {} })
+  check(status.isError === false && status.structuredContent?.ok === true, 'bili_status 调用成功且 ok=true')
+  check(status.structuredContent?.provider?.status === 'unconfigured', 'bili_status 如实报告 Provider 未配置')
+  await client.close()
+  client = null
+  const stopped = await started.stop('selfcheck')
+  started = null
+  check(stopped?.ok === true && Array.isArray(stopped.errors) && stopped.errors.length === 0, 'daemon 优雅停止且无清理错误')
+  check(!existsSync(path.join(home, 'state', 'service.lock')), '停止后服务锁已释放')
+} catch (error) {
+  fail('selfcheck 执行失败', error)
+} finally {
+  if (client) {
+    try { await client.close() } catch { /* 尽力清理 */ }
+  }
+  if (started) {
+    try { await started.stop('selfcheck_error') } catch { /* 尽力清理 */ }
+  }
+  if (home) {
+    try { rmSync(home, { recursive: true, force: true }) } catch { /* 清不掉就留着 */ }
+  }
 }
-globalThis.document = prevDoc
-globalThis.window = prevWin2
 
-if (!slotsReg.length) fail('client.js 的 apply 没有往任何 slot 注册组件')
-if (!styleNodes.length) fail('client.js 的 apply 没有把样式挂上（页面会没样子）')
-console.log(`✓ client 半端 OK：id=${loaded.id}  注入=${JSON.stringify(clientMod.inject)}`)
-for (const s of slotsReg) console.log(`    slot ${s.name}  id=${s.id}  order=${s.order}  组件=${s.hasComponent ? '有' : '无 ✗'}`)
-
-try { rmSync(SANDBOX_HOME, { recursive: true, force: true }) } catch { /* 留着也无所谓 */ }
-console.log(`\n（预检不碰真家目录：host 用 ${SANDBOX_HOME}）`)
+if (failures.length > 0) {
+  console.error(`\nselfcheck 失败：${failures.length} 项未通过`)
+  exitCode = 1
+} else {
+  console.log('\nselfcheck 全部通过（临时目录已清理，未触碰真实 app home / 凭证）')
+}
+process.exit(exitCode)
