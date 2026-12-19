@@ -164,6 +164,39 @@ test('stop 之后再次 start 会重新创建并启动客户端', async (t) => {
   assert.equal(clients[1].startCalls, 1)
 })
 
+test('排队中的 start 被 stop 取消：不会偷偷启动子进程', async (t) => {
+  const client = fakeClient()
+  client.running = false
+  client.start = async () => { client.startCalls++; client.running = true }
+  client.stop = () => { client.stopCalls++; client.running = false }
+  let factoryCalls = 0
+  const core = createBilibiliCore({ clientFactory: () => { factoryCalls++; return client } })
+
+  const pending = core.call('bili_whoami', {})
+  core.stop()
+  await assert.rejects(pending, /已停止/)
+  assert.equal(factoryCalls, 1)
+  assert.equal(client.stopCalls, 1)
+  assert.equal(client.startCalls, 0)
+  assert.equal(client.running, false)
+})
+
+test('同步 start-stop-start 只会启动最后一个客户端，前一个不残留子进程', async (t) => {
+  const clients = []
+  const core = createBilibiliCore({ clientFactory: () => { const c = fakeClient(); clients.push(c); return c } })
+  t.after(() => core.stop())
+
+  const p1 = core.start()
+  core.stop()
+  const p2 = core.start()
+  await Promise.all([p1, p2])
+
+  assert.equal(clients.length, 2)
+  assert.equal(clients[0].startCalls, 0)
+  assert.equal(clients[0].stopCalls, 1)
+  assert.equal(clients[1].startCalls, 1)
+})
+
 test('call / callRaw 的错误原样抛出，不返回假成功', async (t) => {
   const client = fakeClient()
   const boom = new Error('MCP 工具 bili_get_info 报错')
@@ -202,14 +235,8 @@ test('启动失败会抛出，且下次调用可重新尝试', async (t) => {
   assert.equal(clients[1].calls.length, 1)
 })
 
-function tempDir(t) {
+function createCoreWithFakeServer(t, overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bili-core-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return dir
-}
-
-function writeFakeServer(t) {
-  const dir = tempDir(t)
   const script = join(dir, 'mcp_server.py')
   writeFileSync(script, `
 let buf = ''
@@ -241,18 +268,24 @@ process.stdin.on('data', (chunk) => {
   }
 })
 `, 'utf8')
-  return { dir, script }
-}
-
-test('默认 McpClient：参数往返与原样保留图片块', async (t) => {
-  const { dir, script } = writeFakeServer(t)
   const core = createBilibiliCore({
     pythonCommand: process.execPath,
     serverScript: script,
     cwd: dir,
-    env: { BILI_DUTY_TEST: '1' },
+    ...overrides,
   })
-  t.after(() => core.stop())
+  // 单一清理钩子：必须先停子进程，再删临时目录。
+  // Windows 上删正在用的 cwd 会 EBUSY/EPERM，kill 也是异步生效，所以带重试。
+  t.after(async () => {
+    core.stop()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  return core
+}
+
+test('默认 McpClient：参数往返与原样保留图片块', async (t) => {
+  const core = createCoreWithFakeServer(t, { env: { BILI_DUTY_TEST: '1' } })
 
   const args = { bvid: 'BV1xx411c7mD', n: 2 }
   const echoed = await core.call('echo', args)
@@ -264,13 +297,7 @@ test('默认 McpClient：参数往返与原样保留图片块', async (t) => {
 })
 
 test('默认 McpClient：子进程退出会拒绝挂起的调用，不返回假成功', async (t) => {
-  const { dir, script } = writeFakeServer(t)
-  const core = createBilibiliCore({
-    pythonCommand: process.execPath,
-    serverScript: script,
-    cwd: dir,
-  })
-  t.after(() => core.stop())
+  const core = createCoreWithFakeServer(t)
 
   await assert.rejects(
     core.call('crash', {}),
