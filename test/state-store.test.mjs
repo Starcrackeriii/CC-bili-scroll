@@ -65,14 +65,15 @@ test('readState：文件不存在、损坏或非对象 JSON 时返回空对象',
   assert.deepEqual(store.readState(), {})
 })
 
-test('patchState：浅合并到当前状态并原子写入 state/state.json', async (t) => {
+test('patchState：浅合并到当前状态并原子写入 state/state.json', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
 
-  const first = await store.patchState({ day: '2026-11-07', count: 1 })
+  const first = store.patchState({ day: '2026-11-07', count: 1 })
   assert.deepEqual(first, { day: '2026-11-07', count: 1 })
+  assert.equal(typeof first.then, 'undefined')
 
-  const second = await store.patchState({ picked: 2 })
+  const second = store.patchState({ picked: 2 })
   assert.deepEqual(second, { day: '2026-11-07', count: 1, picked: 2 })
   assert.deepEqual(store.readState(), second)
 
@@ -81,10 +82,10 @@ test('patchState：浅合并到当前状态并原子写入 state/state.json', as
   assert.deepEqual(readdirSync(join(home, 'state')), ['state.json'])
 })
 
-test('patchState：非法补丁被拒绝，不改变已有状态', async (t) => {
+test('patchState：非法补丁被拒绝，不改变已有状态', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
-  await store.patchState({ ok: true })
+  store.patchState({ ok: true })
 
   assert.throws(() => store.patchState(null), TypeError)
   assert.throws(() => store.patchState([]), TypeError)
@@ -96,51 +97,53 @@ test('patchState：非法补丁被拒绝，不改变已有状态', async (t) => 
   assert.equal({}.polluted, undefined)
 })
 
-test('patchState：rename 失败时清理临时文件', async (t) => {
+test('patchState：rename 失败时同步抛错并清理临时文件', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const stateDir = join(home, 'state')
   mkdirSync(join(stateDir, 'state.json'), { recursive: true })
   writeFileSync(join(stateDir, 'state.json', 'keep'), 'x', 'utf8')
 
-  await assert.rejects(store.patchState({ n: 1 }))
+  assert.throws(() => store.patchState({ n: 1 }))
   const leftovers = readdirSync(stateDir).filter((name) => name.endsWith('.tmp'))
   assert.deepEqual(leftovers, [])
 })
 
-test('patchState：并发补丁按队列串行化，不丢更新（跨 store 实例也生效）', async (t) => {
+test('patchState：连续补丁跨多个 store 实例不丢更新', (t) => {
   const { home } = tempHome(t)
   const a = createStateStore({ appHome: home })
   const b = createStateStore({ appHome: home })
   const N = 24
-  await Promise.all(Array.from({ length: N }, (_, i) => {
+  for (let i = 0; i < N; i++) {
     const target = i % 2 === 0 ? a : b
-    return target.patchState({ [`k${i}`]: i })
-  }))
+    const out = target.patchState({ [`k${i}`]: i })
+    assert.equal(out[`k${i}`], i)
+  }
   const state = a.readState()
   for (let i = 0; i < N; i++) assert.equal(state[`k${i}`], i)
 })
 
 // ───────────────────────── report: out/YYYY-MM-DD.md ─────────────────────────
 
-test('appendReport：新文件带日报标题，后续轮次只追加不覆盖', async (t) => {
+test('appendReport：新文件带日报标题，后续轮次只追加不覆盖', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const day = '2026-11-07'
 
-  const file1 = await store.appendReport({ day, text: `### ${BV_A}\n- 第一轮` })
+  const file1 = store.appendReport({ day, text: `### ${BV_A}\n- 第一轮` })
   assert.equal(file1, join(home, 'out', `${day}.md`))
+  assert.equal(typeof file1.then, 'undefined')
   const text1 = store.readReport({ day })
   assert.match(text1, /^# 刷B站日报 2026-11-07\n\n### BV1aaaaaaaaa\n- 第一轮\n$/)
 
-  await store.appendReport({ day, text: `### ${BV_B}\n- 第二轮` })
+  store.appendReport({ day, text: `### ${BV_B}\n- 第二轮` })
   const text2 = store.readReport({ day })
   assert.ok(text2.startsWith(text1))
   assert.match(text2, /第一轮\n### BV1bbbbbbbbb\n- 第二轮\n$/)
   assert.deepEqual(pickIdsFromReport(text2), [BV_A, BV_B])
 })
 
-test('appendReport：已有文件末尾没有换行时补换行，空正文不写', async (t) => {
+test('appendReport：已有文件末尾没有换行时补换行，空正文不写', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const day = '2026-11-08'
@@ -148,21 +151,21 @@ test('appendReport：已有文件末尾没有换行时补换行，空正文不�
   mkdirSync(join(home, 'out'), { recursive: true })
   writeFileSync(file, '# 自定义开头\n第一轮没有换行', 'utf8')
 
-  assert.equal(await store.appendReport({ day, text: '第二轮\n' }), file)
+  assert.equal(store.appendReport({ day, text: '第二轮\n' }), file)
   assert.equal(readFileSync(file, 'utf8'), '# 自定义开头\n第一轮没有换行\n第二轮\n')
 
-  assert.equal(await store.appendReport({ day, text: '   \r\n ' }), null)
+  assert.equal(store.appendReport({ day, text: '   \r\n ' }), null)
   assert.equal(readFileSync(file, 'utf8'), '# 自定义开头\n第一轮没有换行\n第二轮\n')
 })
 
-test('readReport：缺失返回 null；未给 day 时用注入时钟取当天', async (t) => {
+test('readReport：缺失返回 null；未给 day 时用注入时钟取当天', (t) => {
   const { home } = tempHome(t)
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home, clock })
 
   assert.equal(store.readReport({ day: '2026-11-06' }), null)
 
-  await store.appendReport({ text: '今天的内容' })
+  store.appendReport({ text: '今天的内容' })
   const today = store.readReport({})
   assert.match(today, /^# 刷B站日报 2026-11-07\n\n今天的内容\n$/)
   assert.equal(store.readReport(), today)
@@ -192,31 +195,31 @@ test('appendReport：拒绝无效日期与路径穿越，不写到 appHome 外',
   assert.equal(existsSync(join(home, 'out')), false)
 })
 
-test('appendReport：拒绝符号链接目录逃出 appHome', { skip: process.platform === 'win32' }, async (t) => {
+test('appendReport：拒绝符号链接目录逃出 appHome（同步抛错）', { skip: process.platform === 'win32' }, (t) => {
   const { root, home } = tempHome(t)
   const outside = join(root, 'outside')
   mkdirSync(outside, { recursive: true })
   symlinkSync(outside, join(home, 'out'), 'dir')
   const store = createStateStore({ appHome: home })
 
-  await assert.rejects(store.appendReport({ day: '2026-11-07', text: 'x' }), /escapes appHome/)
+  assert.throws(() => store.appendReport({ day: '2026-11-07', text: 'x' }), /escapes appHome/)
   assert.deepEqual(readdirSync(outside), [])
 })
 
 // ───────────────────────── digest: digest/YYYY-MM.md ─────────────────────────
 
-test('appendDigest：按月追加并保留已有内容；默认月份取时钟', async (t) => {
+test('appendDigest：按月追加并保留已有内容；默认月份取时钟', (t) => {
   const { home } = tempHome(t)
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home })
 
-  await store.appendDigest({ month: '2026-11', text: '第一条 · BV1aaaaaaaaa' })
-  await store.appendDigest({ month: '2026-11', text: '第二条 · BV1bbbbbbbbb' })
+  assert.equal(store.appendDigest({ month: '2026-11', text: '第一条 · BV1aaaaaaaaa' }), join(home, 'digest', '2026-11.md'))
+  store.appendDigest({ month: '2026-11', text: '第二条 · BV1bbbbbbbbb' })
   const file = join(home, 'digest', '2026-11.md')
   assert.equal(readFileSync(file, 'utf8'), '第一条 · BV1aaaaaaaaa\n第二条 · BV1bbbbbbbbb\n')
 
   const timed = createStateStore({ appHome: home, clock })
-  await timed.appendDigest({ text: '时钟月份' })
+  timed.appendDigest({ text: '时钟月份' })
   assert.ok(readFileSync(file, 'utf8').endsWith('时钟月份\n'))
 })
 
@@ -232,11 +235,11 @@ test('appendDigest：拒绝无效月份与路径穿越', (t) => {
 
 // ───────────────────────── seen.md ─────────────────────────
 
-test('appendSeen / readSeen：预建兼容表头并追加标准行，支持按 BV 过滤与 limit', async (t) => {
+test('appendSeen / readSeen：预建兼容表头并追加标准行，支持按 BV 过滤与 limit', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
 
-  const file = await store.appendSeen({
+  const file = store.appendSeen({
     day: '2026-11-07',
     bvid: BV_A,
     title: '标题 A|B\n换行',
@@ -244,8 +247,9 @@ test('appendSeen / readSeen：预建兼容表头并追加标准行，支持按 B
     status: '挑了（值得看）',
   })
   assert.equal(file, join(home, 'seen.md'))
-  await store.appendSeen({ day: '2026-11-07', bvid: BV_B, title: '标题 B', up: 'UP2', status: '跳过（无字幕）' })
-  await store.appendSeen({ day: '2026-11-06', bvid: BV_C, title: '标题 C', up: 'UP3', status: '跳过' })
+  assert.equal(typeof file.then, 'undefined')
+  store.appendSeen({ day: '2026-11-07', bvid: BV_B, title: '标题 B', up: 'UP2', status: '跳过（无字幕）' })
+  store.appendSeen({ day: '2026-11-06', bvid: BV_C, title: '标题 C', up: 'UP3', status: '跳过' })
 
   const raw = readFileSync(file, 'utf8')
   assert.match(raw, /^# 刷B站 · 判重表/)
@@ -267,14 +271,14 @@ test('appendSeen / readSeen：预建兼容表头并追加标准行，支持按 B
   assert.deepEqual(store.readSeen({ limit: 0 }), [])
 })
 
-test('readSeen：缺失返回 []；按注入时钟补全短日期；拒绝非法 BV 与 limit', async (t) => {
+test('readSeen：缺失返回 []；按注入时钟补全短日期；拒绝非法 BV 与 limit', (t) => {
   const { home } = tempHome(t)
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home, clock })
 
   assert.deepEqual(store.readSeen(), [])
 
-  await store.appendSeen({ bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
+  store.appendSeen({ bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
   assert.equal(store.readSeen()[0].day, '2026-11-07')
   const text = readFileSync(join(home, 'seen.md'), 'utf8')
   writeFileSync(join(home, 'seen.md'), text + '| 11-05 | BV1bbbbbbbbb | B | U2 | 跳过 |\n', 'utf8')
@@ -299,52 +303,76 @@ test('appendSeen：拒绝非法 BV / 日期，不落盘', (t) => {
   assert.equal(existsSync(join(home, 'seen.md')), false)
 })
 
-test('重复初始化（多个 store 实例）不会重复写表头', async (t) => {
+test('重复初始化（多个 store 实例）不会重复写表头', (t) => {
   const { home } = tempHome(t)
   const a = createStateStore({ appHome: home })
   const b = createStateStore({ appHome: home })
-  await a.appendSeen({ day: '2026-11-07', bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
-  await b.appendSeen({ day: '2026-11-07', bvid: BV_B, title: 'B', up: 'U', status: '跳过' })
+  a.appendSeen({ day: '2026-11-07', bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
+  b.appendSeen({ day: '2026-11-07', bvid: BV_B, title: 'B', up: 'U', status: '跳过' })
   const text = readFileSync(join(home, 'seen.md'), 'utf8')
   assert.equal((text.match(/^# 刷B站 · 判重表/gm) || []).length, 1)
   assert.equal(b.readSeen().length, 2)
 
-  await a.appendReport({ day: '2026-11-07', text: '第一轮' })
-  await b.appendReport({ day: '2026-11-07', text: '第二轮' })
+  a.appendReport({ day: '2026-11-07', text: '第一轮' })
+  b.appendReport({ day: '2026-11-07', text: '第二轮' })
   const report = a.readReport({ day: '2026-11-07' })
   assert.equal((report.match(/^# 刷B站日报/gm) || []).length, 1)
   assert.match(report, /第一轮\n第二轮\n$/)
 })
 
-// ───────────────────────── 并发写入串行化 ─────────────────────────
+// ───────────────────────── 同步写入契约 ─────────────────────────
 
-test('并发 appendReport / appendSeen / appendDigest 不交错、不丢行', async (t) => {
+test('写方法同步返回普通值；错误一律同步抛出（不返回 Promise）', (t) => {
+  const { home } = tempHome(t)
+  const store = createStateStore({ appHome: home })
+
+  const state = store.patchState({ ready: true })
+  assert.deepEqual(state, { ready: true })
+  assert.equal(typeof state.then, 'undefined')
+
+  const reportPath = store.appendReport({ day: '2026-11-07', text: '日报' })
+  const seenPath = store.appendSeen({ day: '2026-11-07', bvid: BV_A, title: 'T', up: 'U', status: '挑了' })
+  const digestPath = store.appendDigest({ month: '2026-11', text: '归档' })
+  for (const value of [reportPath, seenPath, digestPath]) {
+    assert.equal(typeof value, 'string')
+    assert.equal(typeof value.then, 'undefined')
+  }
+
+  // 参数校验与文件系统错误都在调用点同步抛出，行为一致。
+  assert.throws(() => store.appendReport({ day: '../2026-11-07', text: 'x' }), TypeError)
+  assert.throws(() => store.appendSeen({ day: '2026-11-07', bvid: '../BV1aaaaaaaaa', title: 'T', up: 'U', status: '挑了' }), TypeError)
+  assert.throws(() => store.appendDigest({ month: '../2026-11', text: 'x' }), TypeError)
+  assert.throws(() => store.patchState(null), TypeError)
+
+  mkdirSync(join(home, 'digest', '2026-12.md'), { recursive: true })
+  writeFileSync(join(home, 'digest', '2026-12.md', 'keep'), 'x', 'utf8')
+  assert.throws(() => store.appendDigest({ month: '2026-12', text: 'x' }))
+})
+
+test('连续同步 appendReport / appendSeen / appendDigest 跨 store 实例不交错、不丢行', (t) => {
   const { home } = tempHome(t)
   const a = createStateStore({ appHome: home })
   const b = createStateStore({ appHome: home })
   const day = '2026-11-07'
   const month = '2026-11'
 
-  const reportTasks = Array.from({ length: 20 }, (_, i) => {
+  for (let i = 0; i < 20; i++) {
     const target = i % 2 === 0 ? a : b
-    return target.appendReport({ day, text: `第${i}轮\n### BV1${String(i).padStart(9, '0')}` })
-  })
-  const seenTasks = Array.from({ length: 20 }, (_, i) => {
-    const target = i % 2 === 0 ? a : b
-    return target.appendSeen({
+    const reportPath = target.appendReport({ day, text: `第${i}轮\n### BV1${String(i).padStart(9, '0')}` })
+    const seenPath = target.appendSeen({
       day,
       bvid: `BV1${String(i).padStart(9, '0')}`,
       title: `标题${i}`,
       up: 'UP',
       status: '挑了',
     })
-  })
-  const digestTasks = Array.from({ length: 10 }, (_, i) => {
-    const target = i % 2 === 0 ? a : b
-    return target.appendDigest({ month, text: `归档 ${i}` })
-  })
-
-  await Promise.all([...reportTasks, ...seenTasks, ...digestTasks])
+    assert.equal(typeof reportPath, 'string')
+    assert.equal(typeof seenPath, 'string')
+    if (i < 10) {
+      const digestPath = target.appendDigest({ month, text: `归档 ${i}` })
+      assert.equal(typeof digestPath, 'string')
+    }
+  }
 
   const report = a.readReport({ day })
   assert.equal((report.match(/^### BV1\d{9}$/gm) || []).length, 20)
@@ -410,7 +438,7 @@ const DIGEST_FIXTURE = [
   '',
 ].join('\n')
 
-test('兼容 fixture：历史 out/*.md 可读、可继续追加，且计数规则不变', async (t) => {
+test('兼容 fixture：历史 out/*.md 可读、可继续追加，且计数规则不变', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const day = '2026-11-07'
@@ -423,14 +451,14 @@ test('兼容 fixture：历史 out/*.md 可读、可继续追加，且计数规�
   assert.equal(readFileSync(file, 'utf8'), REPORT_FIXTURE)
   assert.deepEqual(pickIdsFromReport(read), [BV_A])
 
-  await store.appendReport({ day, text: `### ${BV_B}\n- 第二轮补录` })
+  store.appendReport({ day, text: `### ${BV_B}\n- 第二轮补录` })
   const after = readFileSync(file, 'utf8')
   assert.ok(after.startsWith(REPORT_FIXTURE))
   assert.deepEqual(pickIdsFromReport(after), [BV_A, BV_B])
   assert.match(after, /rpid \*\*317831597441\*\*/)
 })
 
-test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留旧行', async (t) => {
+test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留旧行', (t) => {
   const { home } = tempHome(t)
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home, clock })
@@ -446,7 +474,7 @@ test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留
   ])
   assert.equal(readFileSync(file, 'utf8'), SEEN_FIXTURE)
 
-  await store.appendSeen({ day: '2026-11-07', bvid: BV_A, title: '新条目', up: '某UP4', status: '挑了' })
+  store.appendSeen({ day: '2026-11-07', bvid: BV_A, title: '新条目', up: '某UP4', status: '挑了' })
   const after = readFileSync(file, 'utf8')
   assert.ok(after.startsWith(SEEN_FIXTURE))
   const updated = store.readSeen()
@@ -454,14 +482,14 @@ test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留
   assert.deepEqual(updated[3], { day: '2026-11-07', bvid: BV_A, title: '新条目', up: '某UP4', status: '挑了' })
 })
 
-test('兼容 fixture：历史 digest/*.md 可继续追加且保留原文', async (t) => {
+test('兼容 fixture：历史 digest/*.md 可继续追加且保留原文', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const file = join(home, 'digest', '2026-11.md')
   mkdirSync(join(home, 'digest'), { recursive: true })
   writeFileSync(file, DIGEST_FIXTURE, 'utf8')
 
-  await store.appendDigest({ month: '2026-11', text: '2026-11-07 · BV1aaaaaaaaa · 新条目 · 某UP · 挑了 · https://www.bilibili.com/video/BV1aaaaaaaaa' })
+  store.appendDigest({ month: '2026-11', text: '2026-11-07 · BV1aaaaaaaaa · 新条目 · 某UP · 挑了 · https://www.bilibili.com/video/BV1aaaaaaaaa' })
   const after = readFileSync(file, 'utf8')
   assert.ok(after.startsWith(DIGEST_FIXTURE))
   assert.match(after, /2026-11-07 · BV1aaaaaaaaa · 新条目/)
