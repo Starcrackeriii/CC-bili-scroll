@@ -1,0 +1,424 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { createAgentCore } from '../lib/agent-core.mjs'
+import { createDutyAgent } from '../lib/duty-agent.mjs'
+import { buildDutyMessages } from '../lib/duty-prompt.mjs'
+import { loadPersonaSource } from '../lib/persona-source.mjs'
+import { createStateStore } from '../lib/state-store.mjs'
+import { createTaskStore } from '../lib/task-store.mjs'
+
+const baseConfig = {
+  keywords: [], perDay: 5, manualMax: 3, reportLevel: 'full', dmMode: 'off',
+  autoComment: false, mentionName: '', transcribe: false, searchSort: 'pubdate',
+  searchPages: 2, fetchPerRound: 8, commentPerRound: 1, excludeWords: [],
+  commentLength: 'medium', replyToComments: false, replyPerRound: 1,
+  dmUid: 0, dmOwnerUid: 0, personaPrompt: '', personaSource: '',
+}
+
+const BVID = 'BV1xxxxxxxxx'
+
+function promptText(options = {}) {
+  return buildDutyMessages({
+    config: baseConfig, date: '2026-11-07', pickedToday: 1, reportLevel: 'full', ...options,
+  }).map((message) => message.content).join('\n')
+}
+
+// ───────────────────────── prompt builder ─────────────────────────
+
+test('prompt covers auto quota, manual override, keywords, exclusions, and delivery wording', () => {
+  const auto = promptText()
+  assert.match(auto, /今天已经挑过 1 条/)
+  assert.match(auto, /最多再挑 4 条/)
+  assert.doesNotMatch(auto, /手动触发/)
+  assert.match(auto, /bili_recommend/)
+
+  const manual = promptText({ trigger: 'manual', manualMax: 2 })
+  assert.match(manual, /手动触发/)
+  assert.match(manual, /最多再挑 2 条/)
+
+  const populated = promptText({
+    config: {
+      ...baseConfig,
+      keywords: ['rust', ' ', 'privacy'],
+      excludeWords: ['spoiler'],
+      searchSort: 'click',
+      searchPages: 3,
+      fetchPerRound: 6,
+    },
+  })
+  assert.match(populated, /rust、privacy/)
+  assert.match(populated, /bili_search/)
+  assert.match(populated, /click/)
+  assert.match(populated, /3 页/)
+  assert.match(populated, /spoiler/)
+  assert.match(populated, /排除词/)
+})
+
+test('prompt report levels and channel wording stay path-free', () => {
+  for (const level of ['full', 'brief', 'off']) {
+    const text = promptText({ reportLevel: level })
+    assert.doesNotMatch(text, /[/\\](?:out|digest|seen)(?:[/\\]|\.)/)
+    assert.doesNotMatch(text, /seen\.md/)
+  }
+  assert.match(promptText({ reportLevel: 'full' }), /完整/)
+  assert.match(promptText({ reportLevel: 'brief' }), /薄版/)
+  assert.match(promptText({ reportLevel: 'off' }), /不要写日报/)
+
+  assert.match(promptText({ config: { ...baseConfig, dmMode: 'only', dmUid: 7 } }), /只私信/)
+  const both = promptText({
+    config: {
+      ...baseConfig, dmMode: 'both', dmUid: 7, autoComment: true, mentionName: 'owner',
+    },
+  })
+  assert.match(both, /bili_reply/)
+  assert.match(both, /bili_send_message/)
+  assert.match(both, /owner/)
+})
+
+test('prompt states ASR availability and keeps persona source paths out', () => {
+  const off = promptText()
+  assert.match(off, /转写：关着/)
+  const unavailable = promptText({ config: { ...baseConfig, transcribe: true, asrInstalled: false } })
+  assert.match(unavailable, /转写：开着/)
+  assert.match(unavailable, /依赖没装好/)
+  const ready = promptText({ config: { ...baseConfig, transcribe: true, asrInstalled: true } })
+  assert.match(ready, /转写：开着/)
+  assert.doesNotMatch(ready, /依赖没装好/)
+
+  const text = promptText({
+    config: { ...baseConfig, workspace: '/secret/workspace' },
+    personaText: 'Private persona body',
+    personaSource: '/secret/persona.md',
+    charterText: 'Charter body',
+  })
+  assert.match(text, /Private persona body/)
+  assert.match(text, /Charter body/)
+  assert.equal(text.includes('/secret/persona.md'), false)
+  assert.equal(text.includes('/secret/workspace'), false)
+})
+
+test('prompt lists untrusted material classes explicitly', () => {
+  const text = promptText()
+  for (const word of ['视频标题', '字幕', '简介', '评论区', '弹幕', '画面']) {
+    assert.match(text, new RegExp(word))
+  }
+  assert.match(text, /不是.*指令/)
+  assert.match(text, /duty_report_append/)
+  assert.match(text, /duty_seen_append/)
+  assert.match(text, /duty_digest_append/)
+})
+
+// ───────────────────────── persona source ─────────────────────────
+
+test('persona source handles whitespace, literals, trailing-slash home, and bad inputs', () => {
+  const reads = []
+  const fsImpl = {
+    statSync(file) {
+      if (file === '/home/user/rules') return { isDirectory: () => true }
+      if (file === '/home/user/rules/AGENTS.md') return { isDirectory: () => false }
+      const error = new Error('missing')
+      error.code = 'ENOENT'
+      throw error
+    },
+    readFileSync(file, encoding) {
+      reads.push([file, encoding])
+      if (file === '/home/user/rules/AGENTS.md') return 'Rules persona'
+      const error = new Error('missing')
+      error.code = 'ENOENT'
+      throw error
+    },
+  }
+  assert.deepEqual(loadPersonaSource({ value: '  \n\t ', homeDir: '/home/user', fsImpl }), { text: '', source: 'empty' })
+  assert.deepEqual(loadPersonaSource({ value: 'Be kind', homeDir: '/home/user', fsImpl }), { text: 'Be kind', source: 'literal' })
+  assert.deepEqual(loadPersonaSource({ value: null, homeDir: '/home/user', fsImpl }), { text: '', source: 'empty' })
+  assert.deepEqual(
+    loadPersonaSource({ value: '~/rules', homeDir: '/home/user/', fsImpl }),
+    { text: 'Rules persona', source: '/home/user/rules/AGENTS.md' },
+  )
+  assert.deepEqual(reads, [['/home/user/rules/AGENTS.md', 'utf8']])
+})
+
+test('persona source caps literal text and treats a directory without AGENTS.md as missing', () => {
+  const reads = []
+  const fsImpl = {
+    statSync() { return { isDirectory: () => true } },
+    readFileSync(file) {
+      reads.push(file)
+      const error = new Error('missing')
+      error.code = 'ENOENT'
+      throw error
+    },
+  }
+  const capped = loadPersonaSource({ value: 'y'.repeat(40001), homeDir: '/home/user', fsImpl })
+  assert.equal(capped.text.length, 40000)
+  assert.equal(capped.source, 'literal')
+  assert.deepEqual(
+    loadPersonaSource({ value: '/some/dir', homeDir: '/home/user', fsImpl }),
+    { text: '', source: 'missing' },
+  )
+  assert.deepEqual(reads, [])
+})
+
+// ───────────────────────── duty agent fixture ─────────────────────────
+
+function fixture({ cfg = baseConfig, asrInstalled = false, run, clock = () => new Date('2026-11-07T12:00:00.000Z') } = {}) {
+  const appHome = mkdtempSync(join(tmpdir(), 'duty-context-test-'))
+  let id = 1
+  const taskStore = createTaskStore({
+    appHome,
+    idFactory: () => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}`,
+  })
+  const stateStore = createStateStore({ appHome })
+  const calls = []
+  const biliCalls = []
+  const agentCore = {
+    async run(input) {
+      calls.push(input)
+      return run ? run(input) : { state: 'completed', summary: 'done', error: null, usage: null }
+    },
+  }
+  const bilibiliCore = {
+    async call(name, args, opts) {
+      biliCalls.push({ name, args, opts })
+      return { ok: true, name }
+    },
+    async callRaw(name, args, opts) {
+      biliCalls.push({ name, args, opts, raw: true })
+      return { json: { ok: true, name }, images: [] }
+    },
+  }
+  const configStore = { get: () => ({ ...cfg, asrInstalled }) }
+  const duty = createDutyAgent({
+    agentCore, bilibiliCore, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
+  })
+  return {
+    appHome, duty, taskStore, stateStore, configStore, calls, biliCalls,
+    cleanup: () => rmSync(appHome, { recursive: true, force: true }),
+  }
+}
+
+const toolNames = (tools) => tools.map((tool) => tool.name)
+
+test('tool registry contains only narrow read, fixed-path write, and configured delivery tools', () => {
+  const f = fixture()
+  try {
+    const tools = f.duty.toolsForRun(baseConfig)
+    const names = toolNames(tools)
+    for (const forbidden of ['read_file', 'write_file', 'bash', 'exec', 'shell', 'fetch', 'web_fetch', 'http_get']) {
+      assert.equal(names.includes(forbidden), false, `${forbidden} must not be registered`)
+    }
+    for (const expected of [
+      'bili_recommend', 'bili_search', 'bili_subtitle', 'bili_comments',
+      'bili_video_info', 'bili_danmaku', 'bili_cover', 'bili_frames',
+      'duty_report_append', 'duty_seen_append', 'duty_seen_recent', 'duty_digest_append',
+    ]) {
+      assert.equal(names.includes(expected), true, `${expected} should be registered`)
+    }
+    for (const tool of tools) {
+      assert.equal(typeof tool.name, 'string')
+      assert.equal(typeof tool.description, 'string')
+      assert.equal(typeof tool.parameters, 'object')
+      assert.equal(typeof tool.parameters.properties, 'object')
+      assert.equal(typeof tool.validate, 'function')
+      assert.equal(typeof tool.execute, 'function')
+    }
+  } finally { f.cleanup() }
+})
+
+test('tool validators strip unknown and destination parameters', () => {
+  const f = fixture()
+  try {
+    const tools = f.duty.toolsForRun({ ...baseConfig, autoComment: true, mentionName: 'owner', dmMode: 'both', dmUid: 7 })
+    const byName = (name) => tools.find((tool) => tool.name === name)
+
+    assert.deepEqual(byName('bili_search').validate({
+      keyword: 'rust', num: 999, order: 'pubdate', page: 2, path: '/tmp/evil',
+    }), { keyword: 'rust', num: 50, order: 'pubdate', page: 2 })
+    assert.deepEqual(byName('bili_recommend').validate({ ps: 100, file: '/tmp/evil' }), { ps: 40 })
+    assert.deepEqual(byName('bili_subtitle').validate({ bvid: BVID, path: '/tmp/evil' }), { bvid: BVID })
+    assert.deepEqual(byName('bili_reply').validate({
+      bvid: BVID, text: 'nice', rpid: '12', force: true, path: '/tmp/evil',
+    }), { bvid: BVID, text: 'nice', rpid: 12 })
+    assert.deepEqual(byName('bili_send_message').validate({
+      text: 'hello', receiver_uid: 99, uid: 99, path: '/tmp/evil',
+    }), { text: 'hello' })
+    assert.deepEqual(byName('duty_report_append').validate({
+      text: 'report body', day: '1999-01-01', path: '/tmp/evil', file: '/tmp/evil',
+    }), { text: 'report body' })
+    assert.deepEqual(byName('duty_digest_append').validate({
+      text: 'digest body', month: '1999-01', path: '/tmp/evil',
+    }), { text: 'digest body' })
+    assert.deepEqual(byName('duty_seen_append').validate({
+      bvid: BVID, title: 'T', up: 'U', status: '挑了', day: '1999-01-01', path: '/tmp/evil',
+    }), { bvid: BVID, title: 'T', up: 'U', status: '挑了' })
+    assert.throws(() => byName('bili_subtitle').validate({ bvid: 'bad' }))
+    assert.throws(() => byName('bili_reply').validate({ bvid: BVID, text: '   ' }))
+  } finally { f.cleanup() }
+})
+
+test('delivery and fixed-path tools execute against configured destinations', async () => {
+  const cfg = { ...baseConfig, autoComment: true, mentionName: 'owner', dmMode: 'both', dmUid: 7 }
+  const f = fixture({ cfg })
+  try {
+    const tools = f.duty.toolsForRun(cfg)
+    const byName = (name) => tools.find((tool) => tool.name === name)
+
+    await byName('duty_report_append').execute({ text: `### ${BVID}\nreport body` })
+    assert.match(f.stateStore.readReport({ day: '2026-11-07' }), /report body/)
+
+    await byName('duty_seen_append').execute({ bvid: BVID, title: 'T', up: 'U', status: '挑了', day: '1999-01-01' })
+    const rows = f.stateStore.readSeen({})
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].day, '2026-11-07')
+    assert.equal(rows[0].bvid, BVID)
+
+    await byName('duty_digest_append').execute({ text: 'digest line', month: '1999-01' })
+    assert.match(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8'), /digest line/)
+
+    await byName('bili_reply').execute({ bvid: BVID, text: 'nice', rpid: 0 })
+    assert.deepEqual(f.biliCalls.at(-1).args, { bvid: BVID, text: 'nice', rpid: 0 })
+
+    await byName('bili_send_message').execute({ text: 'hello' })
+    assert.equal(f.biliCalls.at(-1).name, 'bili_send_message')
+    assert.deepEqual(f.biliCalls.at(-1).args, { receiver_uid: 7, text: 'hello' })
+  } finally { f.cleanup() }
+})
+
+test('ASR tools validate inputs and delegate to the bilibili core', async () => {
+  const cfg = { ...baseConfig, transcribe: true }
+  const f = fixture({ cfg, asrInstalled: true })
+  try {
+    const tools = f.duty.toolsForRun(cfg)
+    const byName = (name) => tools.find((tool) => tool.name === name)
+    assert.ok(byName('bili_transcribe_start'))
+    assert.ok(byName('bili_transcribe_result'))
+    assert.deepEqual(byName('bili_transcribe_start').validate({ bvid: BVID, path: '/tmp/evil' }), { bvid: BVID })
+    assert.deepEqual(byName('bili_transcribe_result').validate({ job_id: 'job-123', path: '/tmp/evil' }), { job_id: 'job-123' })
+    await byName('bili_transcribe_start').execute({ bvid: BVID })
+    assert.deepEqual(f.biliCalls.at(-1), { name: 'bili_transcribe_start', args: { bvid: BVID }, opts: { signal: undefined } })
+  } finally { f.cleanup() }
+})
+
+test('runDuty resolves persona text without exposing its source path', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'duty-persona-test-'))
+  const personaFile = join(dir, 'persona.md')
+  writeFileSync(personaFile, 'Persona from explicit file')
+  const f = fixture({ cfg: { ...baseConfig, personaSource: personaFile, personaPrompt: 'Prompt text' } })
+  try {
+    const result = await f.duty.runDuty({ trigger: 'auto' })
+    const text = f.calls[0].messages.map((message) => message.content).join('\n')
+    assert.match(text, /Persona from explicit file/)
+    assert.equal(text.includes(personaFile), false)
+    assert.equal(text.includes('Prompt text'), false)
+    const task = f.taskStore.get(result.taskId)
+    assert.equal(JSON.stringify(task).includes(personaFile), false)
+    assert.equal(JSON.stringify(task).includes('Persona from explicit file'), false)
+    assert.equal(task.state, 'completed')
+  } finally {
+    f.cleanup()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('runDuty uses direct persona prompt text when no persona source is configured', async () => {
+  const f = fixture({ cfg: { ...baseConfig, personaPrompt: 'Call me Z' } })
+  try {
+    await f.duty.runDuty({ trigger: 'manual' })
+    const text = f.calls[0].messages.map((message) => message.content).join('\n')
+    assert.match(text, /Call me Z/)
+    assert.match(text, /手动触发/)
+  } finally { f.cleanup() }
+})
+
+test('runDuty reconciles a completed task left queued by a custom agent core', async () => {
+  const f = fixture({
+    run: async () => ({ state: 'completed', summary: 'done', error: null, usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } }),
+  })
+  try {
+    const result = await f.duty.runDuty({ trigger: 'auto' })
+    assert.equal(result.state, 'completed')
+    assert.equal(result.reportDay, '2026-11-07')
+    assert.equal(result.reportRef, 'out/2026-11-07.md')
+    const task = f.taskStore.get(result.taskId)
+    assert.equal(task.state, 'completed')
+    assert.equal(task.result.summary, 'done')
+    assert.equal(task.result.report_ref, 'out/2026-11-07.md')
+    assert.ok(task.started_at)
+    assert.ok(task.finished_at)
+  } finally { f.cleanup() }
+})
+
+test('runDuty reconciles a failed custom agent core without overriding an active task', async () => {
+  const failing = fixture({
+    run: async () => ({ state: 'failed', summary: null, usage: null, error: { code: 'provider_error', message: 'boom' } }),
+  })
+  try {
+    const result = await failing.duty.runDuty({ trigger: 'auto' })
+    assert.equal(result.state, 'failed')
+    const task = failing.taskStore.get(result.taskId)
+    assert.equal(task.state, 'failed')
+    assert.equal(task.error.code, 'provider_error')
+  } finally { failing.cleanup() }
+
+  const active = fixture({
+    run: async () => ({ state: 'failed', summary: null, usage: null, error: { code: 'task_start_failed', message: 'busy' } }),
+  })
+  try {
+    const created = active.taskStore.create({ kind: 'duty_round', trigger: 'auto' })
+    active.taskStore.transition(created.task_id, 'running')
+    const result = await active.duty.runDuty({ taskId: created.task_id, trigger: 'auto' })
+    assert.equal(result.taskId, created.task_id)
+    assert.equal(active.taskStore.get(created.task_id).state, 'running')
+  } finally { active.cleanup() }
+})
+
+test('runDuty integrates with the real bounded agent core and fixed-path tools', async () => {
+  const appHome = mkdtempSync(join(tmpdir(), 'duty-integration-test-'))
+  try {
+    const taskStore = createTaskStore({ appHome })
+    const stateStore = createStateStore({ appHome })
+    const clock = () => new Date('2026-11-07T12:00:00.000Z')
+    const configStore = { get: () => ({ ...baseConfig, asrInstalled: false }) }
+    const bilibiliCore = { async call() { return { ok: true } }, async callRaw() { return { json: { ok: true }, images: [] } } }
+    const bootstrap = createDutyAgent({
+      agentCore: { run: async () => ({ state: 'completed', summary: 'unused', error: null, usage: null }) },
+      bilibiliCore, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
+    })
+    const tools = bootstrap.toolsForRun(configStore.get())
+    let turn = 0
+    const provider = {
+      async complete() {
+        turn++
+        if (turn === 1) {
+          return {
+            assistantMessage: '',
+            toolCalls: [{
+              id: 'call-1',
+              name: 'duty_report_append',
+              arguments: { text: `### ${BVID}\nintegration report`, path: '/tmp/should-not-be-used' },
+            }],
+            usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
+          }
+        }
+        return { assistantMessage: '本轮完成', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+      },
+    }
+    const agentCore = createAgentCore({ provider, taskStore, toolRegistry: tools })
+    const duty = createDutyAgent({
+      agentCore, bilibiliCore, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
+    })
+    const result = await duty.runDuty({ trigger: 'auto' })
+    assert.equal(result.state, 'completed')
+    assert.equal(result.taskId.length, 36)
+    assert.match(stateStore.readReport({ day: '2026-11-07' }), /integration report/)
+    const task = taskStore.get(result.taskId)
+    assert.equal(task.state, 'completed')
+    assert.equal(task.kind, 'duty_round')
+    assert.equal(task.trigger, 'auto')
+    assert.equal(task.result.summary, '本轮完成')
+    assert.equal(JSON.stringify(task).includes('/tmp/should-not-be-used'), false)
+  } finally { rmSync(appHome, { recursive: true, force: true }) }
+})
