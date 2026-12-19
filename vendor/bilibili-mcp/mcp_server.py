@@ -1161,6 +1161,36 @@ async def bili_favorite_content(media_id: int, page: int = 1, keyword: str = "")
     }, ensure_ascii=False)
 
 
+# ========== Tool 20b: 收藏视频 ==========
+
+@tool()
+async def bili_favorite_add(bvid: str, media_id: int) -> str:
+    """
+    把视频收藏到指定收藏夹
+
+    Args:
+        bvid: 视频BV号
+        media_id: 收藏夹ID（从 bili_favorite_lists 获取）
+
+    Returns:
+        {"ok": true} / {"ok": true, "already": true} / {"ok": false, "error": "..."}
+    """
+    _deny = _guard("bili_favorite_add")
+    if _deny: return _deny
+    cred = get_cred()
+    v = video.Video(bvid=bvid, credential=cred)
+    try:
+        await v.get_info()
+        await v.set_favorite(add_media_ids=[int(media_id)])
+        return json.dumps({"ok": True, "bvid": bvid, "media_id": int(media_id)}, ensure_ascii=False)
+    except Exception as error:  # noqa: BLE001
+        msg = str(error)
+        # 已经收藏过不算失败（与 lib/favops.py 的旧行为一致）
+        if "已经" in msg or "already" in msg.lower():
+            return json.dumps({"ok": True, "already": True}, ensure_ascii=False)
+        return json.dumps({"ok": False, "error": msg[:200]}, ensure_ascii=False)
+
+
 # ========== Tool 21: 发私信 ==========
 
 @tool()
