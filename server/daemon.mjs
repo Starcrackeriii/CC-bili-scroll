@@ -702,11 +702,13 @@ export function createDaemonDiagnostics({
     const installed = scriptOk && py.ok && depsOk
     const result = {
       ok: installed,
+      mode: 'probe',
+      probeOnly: true,
       started: false,
       installed,
       message: installed
-        ? 'Python runtime dependencies are already available'
-        : 'runtime environment is not fully installed',
+        ? 'runtime probe: Python scripts and dependencies are available (probe only; no installation was started)'
+        : 'runtime probe: Python runtime dependencies are unavailable (probe only; no installation was started)',
       items: [
         { name: 'runtime scripts', ok: scriptOk },
         { name: 'python', ok: py.ok, detail: py.ok ? py.version : '' },
@@ -714,7 +716,7 @@ export function createDaemonDiagnostics({
       ],
     }
     if (!installed) {
-      result.error = 'Python runtime dependencies are unavailable; install Python 3.10+ and the packages listed in vendor/bilibili-mcp/requirements.txt'
+      result.error = 'Python runtime dependencies are unavailable (probe only; no installation was started); install Python 3.10+ and the packages listed in vendor/bilibili-mcp/requirements.txt'
     }
     return result
   }
@@ -830,7 +832,18 @@ export async function startDaemon(options = {}) {
   let automationService = null
   let automationStartCalled = false
   let realAgentCore = null
+  let dutyAgent = null
   let stopPromise = null
+
+  const cancelActiveTask = (taskId) => {
+    if (typeof taskId !== 'string' || !taskId) return false
+    if (typeof opts.cancelTask === 'function') {
+      try { return opts.cancelTask(taskId) } catch { return false }
+    }
+    if (realAgentCore && typeof realAgentCore.cancel === 'function') return realAgentCore.cancel(taskId)
+    if (dutyAgent && typeof dutyAgent.cancel === 'function') return dutyAgent.cancel(taskId)
+    return false
+  }
 
   const releaseLock = async (errors) => {
     if (!lockHeld || !lockResult) return
@@ -887,6 +900,17 @@ export async function startDaemon(options = {}) {
     if (!automationService || !automationStartCalled) return
     const target = automationService
     automationStartCalled = false
+    // 先对活动任务发出协作取消（agentCore.cancel 让任务进入 cancelled），
+    // 再由自动化服务统一中止、等待并落终态；这样在途的手动轮也能优雅收尾。
+    try {
+      const status = typeof target.getStatus === 'function' ? target.getStatus() : null
+      const items = status && status.active && Array.isArray(status.active.items) ? status.active.items : []
+      for (const item of items) {
+        if (item && typeof item.taskId === 'string' && item.taskId) {
+          try { await cancelActiveTask(item.taskId) } catch { /* 取消失败仍由 stop 兜底 */ }
+        }
+      }
+    } catch { /* 状态读取失败不阻碍停止 */ }
     try {
       if (typeof target.stop === 'function') await target.stop({ reason })
     } catch (error) {
@@ -1027,7 +1051,6 @@ export async function startDaemon(options = {}) {
       throw new DaemonError('agent_core_invalid', 'agent core must expose run()')
     }
 
-    let dutyAgent
     if (opts.dutyAgent !== undefined && opts.dutyAgent !== null) {
       dutyAgent = opts.dutyAgent
     } else {
@@ -1057,6 +1080,7 @@ export async function startDaemon(options = {}) {
       dutyAgent = createDutyAgent({
         agentCore: agentCoreForDuty,
         bilibiliCore: core,
+        bilibiliActions,
         stateStore,
         configStore,
         taskStore,
@@ -1103,13 +1127,69 @@ export async function startDaemon(options = {}) {
       automationService,
       bilibiliActions,
     })
-    const cancelTask = typeof opts.cancelTask === 'function'
-      ? opts.cancelTask
-      : (taskId) => {
-        if (realAgentCore && typeof realAgentCore.cancel === 'function') return realAgentCore.cancel(taskId)
-        if (dutyAgent && typeof dutyAgent.cancel === 'function') return dutyAgent.cancel(taskId)
-        return false
+    const cancelTask = (taskId) => cancelActiveTask(taskId)
+    const safeRunConfigSnapshot = (cfg) => {
+      const keys = [
+        'perDay', 'manualMax', 'reportLevel', 'dmMode', 'autoComment', 'transcribe',
+        'searchSort', 'searchPages', 'fetchPerRound', 'commentPerRound', 'commentLength',
+        'replyToComments', 'replyPerRound',
+      ]
+      const out = {}
+      if (!isPlainObject(cfg)) return out
+      for (const key of keys) {
+        const value = cfg[key]
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[key] = value
       }
+      return out
+    }
+    // 手动轮统一经由 Automation Service 的活动工作与跨进程 run lock，
+    // 与自动轮互斥，且 stop() 会中止、等待并把任务落为终态。
+    const startManualDuty = async () => {
+      if (automationService && typeof automationService.startManualRound === 'function') {
+        return await automationService.startManualRound()
+      }
+      if (automationService && typeof automationService.runManual === 'function') {
+        return await automationService.runManual()
+      }
+      if (!taskStore || typeof taskStore.create !== 'function' || typeof taskStore.get !== 'function') {
+        return { action: 'skipped', reason: 'task_create_failed' }
+      }
+      if (!dutyAgent || typeof dutyAgent.runDuty !== 'function') {
+        return { action: 'skipped', reason: 'service_unavailable' }
+      }
+      let created
+      try {
+        const raw = (() => { try { return configStore.get() } catch { return {} } })()
+        created = taskStore.create({
+          kind: 'duty_round',
+          trigger: 'manual',
+          configSnapshot: safeRunConfigSnapshot(raw),
+        })
+      } catch {
+        return { action: 'skipped', reason: 'task_create_failed' }
+      }
+      let runOut
+      try {
+        runOut = dutyAgent.runDuty({ taskId: created.task_id, trigger: 'manual' })
+      } catch (error) {
+        return { action: 'skipped', reason: 'run_start_failed', error: sanitizeErrorMessage(error, getSecrets()) }
+      }
+      Promise.resolve(runOut).catch(async (error) => {
+        try {
+          const current = taskStore.get(created.task_id)
+          if (!current) return
+          if (current.state === 'queued') taskStore.transition(created.task_id, 'running', { stage: 'running' })
+          const latest = taskStore.get(created.task_id)
+          if (latest && (latest.state === 'queued' || latest.state === 'running')) {
+            taskStore.transition(created.task_id, 'failed', {
+              stage: 'failed',
+              error: { code: 'run_start_failed', message: sanitizeErrorMessage(error, getSecrets()) },
+            })
+          }
+        } catch { /* 状态补记失败不覆盖原错误 */ }
+      })
+      return { action: 'ran', reason: 'ran', taskId: created.task_id, trigger: 'manual' }
+    }
     const loginOption = opts.login !== undefined ? opts.login : opts.loginService
     const toolDefinitions = createToolDefinitions({
       bilibiliCore: core,
@@ -1124,6 +1204,7 @@ export async function startDaemon(options = {}) {
       appHome: home,
       cancelTask,
       agentCore: realAgentCore,
+      startManualDuty,
       ...(loginOption !== undefined ? { login: loginOption } : {}),
     })
 

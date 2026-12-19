@@ -1087,6 +1087,47 @@ test('bili_run_start marks the persisted task failed if the duty runner throws o
   assert.equal(asyncTask.state, 'failed')
 })
 
+test('bili_run_start routes through startManualDuty hook and maps run_busy', async (t) => {
+  const taskId = '00000000-0000-4000-8000-000000000123'
+  const activeTaskId = '00000000-0000-4000-8000-000000000456'
+  let starts = 0
+  const okFixture = makeFixture(t, {
+    seedTask: false,
+    overrides: {
+      startManualDuty: async () => {
+        starts++
+        return { action: 'ran', reason: 'ran', taskId, trigger: 'manual' }
+      },
+    },
+  })
+  const ok = await okFixture.call('bili_run_start', {})
+  assert.equal(ok.isError, false)
+  assert.equal(ok.structuredContent.taskId, taskId)
+  assert.equal(ok.structuredContent.state, 'queued')
+  assert.equal(ok.structuredContent.kind, 'duty_round')
+  assert.equal(starts, 1)
+  assert.equal(okFixture.calls.dutyRun.length, 0)
+
+  const busyFixture = makeFixture(t, {
+    seedTask: false,
+    overrides: {
+      startManualDuty: async () => ({ action: 'skipped', reason: 'run_busy', taskId: activeTaskId }),
+    },
+  })
+  const busy = await busyFixture.call('bili_run_start', {})
+  assert.equal(busy.isError, true)
+  assert.equal(busy.structuredContent.error.code, 'run_busy')
+  assert.equal(busy.structuredContent.activeTaskId, activeTaskId)
+
+  const stoppedFixture = makeFixture(t, {
+    seedTask: false,
+    overrides: { startManualDuty: async () => ({ action: 'skipped', reason: 'stopped' }) },
+  })
+  const stopped = await stoppedFixture.call('bili_run_start', {})
+  assert.equal(stopped.isError, true)
+  assert.equal(stopped.structuredContent.error.code, 'service_stopped')
+})
+
 test('bili_task_status validates generated task IDs and reports unknown IDs as not_found', async (t) => {
   const f = makeFixture(t)
   const ok = await f.call('bili_task_status', { taskId: f.seedTaskId })

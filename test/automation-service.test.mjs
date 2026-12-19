@@ -590,6 +590,50 @@ test('stop aborts active work, persists a cancelled task, clears timers and rele
   })
 })
 
+test('startManualRound shares active work and the run lock with auto scheduling and drains on stop', async () => {
+  await withWorld({ now: MONDAY_NOON, serviceOptions: { stopTimeoutMs: 500 } }, async (world) => {
+    let sawSignal = null
+    world.dutyAgent.runDuty = async (input) => {
+      world.dutyCalls.push(input)
+      sawSignal = input.signal
+      await new Promise((resolve) => {
+        input.signal.addEventListener('abort', () => resolve({ state: 'completed', summary: 'should not stand', error: null, taskId: input.taskId }))
+      })
+      return { state: 'completed', summary: 'should not stand', error: null, taskId: input.taskId }
+    }
+    await world.service.start()
+
+    const manual = await world.service.startManualRound()
+    assert.equal(manual.action, 'ran')
+    assert.equal(manual.trigger, 'manual')
+    assert.ok(manual.taskId)
+    assert.equal(world.dutyCalls.length, 1)
+    assert.equal(world.dutyCalls[0].trigger, 'manual')
+    assert.ok(world.stateStore.readState().automationRunLock?.taskId === manual.taskId)
+
+    // A second manual start and an automatic tick while the manual round is active must both be refused.
+    const second = await world.service.startManualRound()
+    assert.equal(second.action, 'skipped')
+    assert.equal(second.reason, 'run_busy')
+    assert.equal(second.activeTaskId, manual.taskId)
+    const auto = await world.service.tick()
+    assert.equal(auto.action, 'skipped')
+    assert.equal(auto.reason, 'run_busy')
+    assert.equal(world.dutyCalls.length, 1)
+    assert.equal(world.taskList().filter((task) => task.kind === 'duty_round').length, 1)
+
+    await world.service.stop({ reason: 'shutdown' })
+    assert.equal(sawSignal.aborted, true)
+    const task = world.taskStore.get(manual.taskId)
+    assert.equal(task.state, 'cancelled')
+    assert.equal(task.error.code, 'stopped')
+    const after = await world.service.startManualRound()
+    assert.equal(after.action, 'skipped')
+    assert.equal(after.reason, 'stopped')
+    assert.equal(world.dutyCalls.length, 1)
+  })
+})
+
 test('start acquires the service lock, arms unref timers, and a denied lock starts nothing', async () => {
   await withWorld({ now: MONDAY_OFFPEAK, cfg: { dmWatchMinutes: 5 } }, async (world) => {
     await world.service.start()

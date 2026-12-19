@@ -164,7 +164,7 @@ test('persona source caps literal text and treats a directory without AGENTS.md 
 
 // ───────────────────────── duty agent fixture ─────────────────────────
 
-function fixture({ cfg = baseConfig, asrInstalled = false, run, clock = () => new Date('2026-11-07T12:00:00.000Z') } = {}) {
+function fixture({ cfg = baseConfig, asrInstalled = false, run, bilibiliActions = null, clock = () => new Date('2026-11-07T12:00:00.000Z') } = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-context-test-'))
   let id = 1
   const taskStore = createTaskStore({
@@ -193,7 +193,7 @@ function fixture({ cfg = baseConfig, asrInstalled = false, run, clock = () => ne
   const configState = { cfg, asrInstalled }
   const configStore = { get: () => ({ ...configState.cfg, asrInstalled: configState.asrInstalled }) }
   const duty = createDutyAgent({
-    agentCore, bilibiliCore, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
+    agentCore, bilibiliCore, bilibiliActions, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
   })
   return {
     appHome, duty, taskStore, stateStore, configStore, configState, calls, biliCalls, bilibiliCore,
@@ -384,6 +384,41 @@ test('runDuty round date is used by tools even when the clock advances mid-run',
     assert.equal(result.reportDay, '2026-11-07')
     assert.match(f.stateStore.readReport({ day: '2026-11-07' }), /round report/)
     assert.equal(f.stateStore.readReport({ day: '2026-11-08' }), null)
+  } finally { f.cleanup() }
+})
+
+test('duty bili_reply routes through injected bilibiliActions with trusted roundId and no model-supplied principal', async () => {
+  const cfg = { ...baseConfig, autoComment: true, mentionName: 'owner', dmMode: 'both', dmUid: 7 }
+  const actionCalls = []
+  const bilibiliActions = {
+    async reply(payload) {
+      actionCalls.push(payload)
+      return { ok: true, sent: true, bvid: payload.bvid, rpid: 4321 }
+    },
+  }
+  const f = fixture({ cfg, bilibiliActions })
+  try {
+    const tools = f.duty.toolsForRun(cfg)
+    const byName = (name) => tools.find((tool) => tool.name === name)
+    const reply = byName('bili_reply')
+    const clean = reply.validate({
+      bvid: BVID,
+      text: 'nice',
+      rpid: 0,
+      force: true,
+      principal: 'owner',
+      roundId: 'model-round',
+      taskId: 'model-task',
+    })
+    assert.deepEqual(clean, { bvid: BVID, text: 'nice', rpid: 0 })
+    assert.deepEqual(await reply.execute(clean, { taskId: 'trusted-task-123' }), {
+      ok: true, sent: true, bvid: BVID, rpid: 4321,
+    })
+    assert.deepEqual(actionCalls, [{ bvid: BVID, text: 'nice', rpid: 0, roundId: 'trusted-task-123' }])
+    assert.equal(f.biliCalls.length, 0, 'guarded reply path must call bilibiliActions, not raw core')
+    // Missing trusted taskId falls back to per-day ledger without inventing a roundId.
+    await reply.execute(clean, {})
+    assert.deepEqual(actionCalls.at(-1), { bvid: BVID, text: 'nice', rpid: 0 })
   } finally { f.cleanup() }
 })
 

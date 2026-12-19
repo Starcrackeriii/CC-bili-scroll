@@ -399,24 +399,34 @@ test('daemon startup fails cleanly on invalid config', async (t) => {
   lock.release()
 
   // Invalid bind environment is also rejected before opening resources.
-  await assert.rejects(
-    () => startDaemon({
-      appHome,
-      env: { BILI_DAEMON_PORT: 'not-a-port' },
-      logger: makeLogger().logger,
-      bilibiliCoreFactory: () => { coreFactoryCalls++; return makeFakeCore().core },
-    }),
-    (error) => error.code === 'invalid_config',
-  )
-  await assert.rejects(
-    () => startDaemon({
-      appHome,
-      env: { BILI_DAEMON_PORT: '0', BILI_DAEMON_HOST: '0.0.0.0' },
-      logger: makeLogger().logger,
-    }),
-    (error) => error.code === 'invalid_config',
-  )
+  // Use fresh valid homes so malformed config cannot mask bind validation.
+  for (const [label, env, pattern] of [
+    ['port string', { BILI_DAEMON_PORT: 'not-a-port' }, /port/i],
+    ['port range', { BILI_DAEMON_PORT: '70000' }, /port/i],
+    ['numeric port', { BILI_DAEMON_PORT: 1.5 }, /port/i],
+    ['non-loopback host', { BILI_DAEMON_PORT: '0', BILI_DAEMON_HOST: '0.0.0.0' }, /loopback/i],
+    ['empty path', { BILI_DAEMON_PORT: '0', BILI_DAEMON_PATH: 'mcp' }, /path/i],
+  ]) {
+    const bindHome = tempHome(t, 'bili-bind-')
+    const before = coreFactoryCalls
+    await assert.rejects(
+      () => startDaemon({
+        appHome: bindHome,
+        env,
+        logger: makeLogger().logger,
+        bilibiliCoreFactory: () => { coreFactoryCalls++; return makeFakeCore().core },
+        httpServerFactory: () => { httpFactoryCalls++; return http.createServer() },
+      }),
+      (error) => error.code === 'invalid_config' && pattern.test(error.message),
+      label,
+    )
+    assert.equal(coreFactoryCalls, before, `${label}: core factory must not be called`)
+    const bindLock = acquireServiceLock({ appHome: bindHome })
+    assert.equal(bindLock.acquired, true, `${label}: lock must not be left held`)
+    bindLock.release()
+  }
   assert.equal(coreFactoryCalls, 0)
+  assert.equal(httpFactoryCalls, 0)
 })
 
 test('daemon startup fails cleanly when the port is occupied', async (t) => {
@@ -609,6 +619,7 @@ test('missing Provider key keeps read-only MCP tools working while Agent tasks f
   assert.equal(manualTask.error.code, 'provider_unconfigured')
   assert.match(manualTask.error.message, /not configured/i)
   assert.equal(manualTask.result.summary, null)
+  await started.automationService.waitForIdle()
 
   // Scheduler: automatic duty round records the same explicit failure and never claims success.
   const tick = await started.automationService.tick()
@@ -681,6 +692,7 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
   })
   assert.equal(firstTask.result.summary, 'picked one')
   assert.match(readFileSync(path.join(appHome, 'out', `${FIXED_DAY}.md`), 'utf8'), /BV1aaaaaaaaa/)
+  await started.automationService.waitForIdle()
 
   assert.equal(provider.calls.length, 2)
   const firstTools = provider.calls[0].tools.map((tool) => tool.name)
@@ -707,11 +719,221 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
     return record && record.state === 'completed' ? record : null
   })
   assert.equal(secondTask.result.summary, 'done two')
+  await started.automationService.waitForIdle()
   const secondTools = provider.calls[2].tools.map((tool) => tool.name)
   assert.ok(secondTools.includes('bili_reply'))
   assert.ok(secondTools.includes('bili_send_message'))
   assert.ok(calls.call.some((entry) => entry.name === 'bili_reply' && entry.args.text === 'nice'))
   assert.equal(JSON.stringify(started).includes('sk-daemon-test-provider-secret'), false)
+})
+
+test('duty-round bili_reply uses the guarded bilibiliActions path with trusted roundId ledger and gates', async (t) => {
+  const appHome = tempHome(t)
+  writeAppConfig(appHome, {
+    autoComment: true,
+    mentionName: '@owner',
+    dmMode: 'both',
+    dmOwnerUid: 555,
+    dmUid: 555,
+    commentPerRound: 1,
+    replyToComments: false,
+    replyPerRound: 1,
+    providerBaseUrl: 'https://api.example.test/v1',
+    providerModel: 'test-model',
+  })
+  const { core, calls } = makeFakeCore({
+    responses: { bili_reply: { ok: true, success: true, rpid: 321, rpid_str: '321' } },
+  })
+  const provider = scriptedProvider([
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'r1', name: 'bili_reply', arguments: { bvid: BV1, text: 'same comment', rpid: 0 } }],
+      usage: usage(),
+    },
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'r2', name: 'bili_reply', arguments: { bvid: BV1, text: 'same comment', rpid: 0 } }],
+      usage: usage(),
+    },
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'r3', name: 'bili_reply', arguments: { bvid: BV1, text: 'second different comment', rpid: 0 } }],
+      usage: usage(),
+    },
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'r4', name: 'bili_reply', arguments: { bvid: BV1, text: 'reply to someone', rpid: 55 } }],
+      usage: usage(),
+    },
+    { assistantMessage: 'reply round done', toolCalls: [], usage: usage() },
+  ])
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_AGENT_API_KEY: 'sk-duty-reply-secret' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    providerFactory: () => provider,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  const client = await connectMcp(t, started.endpoint, token)
+
+  const startedRun = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(startedRun.isError, false)
+  const task = await waitFor(() => {
+    const record = started.taskStore.get(startedRun.structuredContent.taskId)
+    return record && record.state === 'completed' ? record : null
+  })
+  await started.automationService.waitForIdle()
+  assert.equal(task.result.summary, 'reply round done')
+
+  // Only the first call reached the core: duplicate, per-round limit, and replyToComments gate blocked the rest.
+  const replyCalls = calls.call.filter((entry) => entry.name === 'bili_reply')
+  assert.equal(replyCalls.length, 1)
+  assert.deepEqual(replyCalls[0].args, { bvid: BV1, text: 'same comment', rpid: 0 })
+  assert.equal('principal' in replyCalls[0].args, false)
+  assert.equal('force' in replyCalls[0].args, false)
+
+  const state = started.stateStore.readState()
+  assert.equal(state.commentLedger.day, FIXED_DAY)
+  assert.equal(state.commentLedger.entries.length, 1)
+  assert.equal(state.commentLedger.entries[0].bvid, BV1)
+  assert.equal(state.commentLedger.entries[0].status, 'sent')
+  assert.equal(state.commentLedger.entries[0].roundId, task.task_id)
+})
+
+test('manual and automatic duty rounds are mutually exclusive while a manual round is running', async (t) => {
+  const appHome = tempHome(t)
+  writeAppConfig(appHome, {
+    perDay: 5,
+    peakValley: true,
+    noon: true,
+    night: true,
+    providerBaseUrl: 'https://api.example.test/v1',
+    providerModel: 'test-model',
+  })
+  const { core } = makeFakeCore()
+  let releaseFirst
+  const gate = new Promise((resolve) => { releaseFirst = resolve })
+  let enteredFirst
+  const entered = new Promise((resolve) => { enteredFirst = resolve })
+  let providerCalls = 0
+  const provider = {
+    async complete(input) {
+      providerCalls++
+      if (providerCalls === 1) {
+        enteredFirst()
+        return await new Promise((resolve, reject) => {
+          const onAbort = () => {
+            const error = new Error('aborted')
+            error.name = 'AbortError'
+            reject(error)
+          }
+          if (input.signal?.aborted) return onAbort()
+          input.signal?.addEventListener('abort', onAbort, { once: true })
+          gate.then(() => {
+            input.signal?.removeEventListener('abort', onAbort)
+            resolve({ assistantMessage: 'first done', toolCalls: [], usage: usage() })
+          })
+        })
+      }
+      return { assistantMessage: 'later done', toolCalls: [], usage: usage() }
+    },
+  }
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_AGENT_API_KEY: 'sk-overlap-secret' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    providerFactory: () => provider,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  const client = await connectMcp(t, started.endpoint, token)
+
+  const first = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(first.isError, false)
+  const firstTaskId = first.structuredContent.taskId
+  await entered
+
+  const second = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(second.isError, true)
+  assert.equal(second.structuredContent.error.code, 'run_busy')
+  assert.equal(second.structuredContent.activeTaskId, firstTaskId)
+
+  const auto = await started.automationService.tick()
+  assert.equal(auto.action, 'skipped')
+  assert.equal(auto.reason, 'run_busy')
+  const dutyTasks = started.taskStore.list({ limit: 20 }).filter((record) => record.kind === 'duty_round')
+  assert.equal(dutyTasks.length, 1)
+
+  releaseFirst()
+  const completed = await waitFor(() => {
+    const record = started.taskStore.get(firstTaskId)
+    return record && record.state === 'completed' ? record : null
+  })
+  assert.equal(completed.result.summary, 'first done')
+  await started.automationService.waitForIdle()
+})
+
+test('daemon stop drains and cancels an in-flight manual duty round', async (t) => {
+  const appHome = tempHome(t)
+  writeAppConfig(appHome, {
+    providerBaseUrl: 'https://api.example.test/v1',
+    providerModel: 'test-model',
+  })
+  const { core } = makeFakeCore()
+  let entered
+  const enteredPromise = new Promise((resolve) => { entered = resolve })
+  let providerSignal = null
+  const provider = {
+    complete(input) {
+      providerSignal = input.signal
+      entered()
+      return new Promise((resolve, reject) => {
+        const onAbort = () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        }
+        if (input.signal?.aborted) return onAbort()
+        input.signal?.addEventListener('abort', onAbort, { once: true })
+      })
+    },
+  }
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_AGENT_API_KEY: 'sk-drain-secret' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    providerFactory: () => provider,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  const client = await connectMcp(t, started.endpoint, token)
+
+  const run = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(run.isError, false)
+  const taskId = run.structuredContent.taskId
+  await enteredPromise
+  assert.ok(providerSignal)
+
+  const stopResult = await started.stop('shutdown-test')
+  assert.equal(stopResult.ok, true)
+  assert.equal(providerSignal.aborted, true)
+  const task = started.taskStore.get(taskId)
+  assert.ok(task)
+  assert.equal(task.state, 'cancelled')
+  assert.ok(task.error)
+  assert.ok(['cancelled', 'stopped'].includes(task.error.code))
+  const again = await started.stop('again')
+  assert.equal(again, stopResult)
+  const lock = acquireServiceLock({ appHome })
+  assert.equal(lock.acquired, true)
+  lock.release()
 })
 
 test('bili_task_cancel cooperatively cancels a running Agent Core task', async (t) => {
@@ -916,7 +1138,13 @@ test('bili_setup reports runtime availability honestly without shell execution',
   const setup = await client.callTool({ name: 'bili_setup', arguments: {} })
   assert.equal(setup.isError, true)
   assert.equal(setup.structuredContent.error.code, 'setup_failed')
-  assert.equal(setup.structuredContent.details.started, false)
+  const setupDetails = setup.structuredContent.details
+  assert.equal(setupDetails.probeOnly, true)
+  assert.equal(setupDetails.mode, 'probe')
+  assert.equal(setupDetails.started, false)
+  assert.equal(setupDetails.installed, false)
+  assert.match(setupDetails.message, /probe only/i)
+  assert.match(setup.structuredContent.error.message, /no installation was started/i)
   assert.equal(JSON.stringify(setup).includes('shell'), false)
 })
 
