@@ -262,7 +262,13 @@ MCP 接口契约（见 `lib/mcp-tool-definitions.mjs` 和 `docs/superpowers/spec
   `bili_login_poll({ "key": "..." })`，直到 `state: "ok"`。凭证只写入 `<appHome>/bili_credential.json`，
   工具结果里绝不会返回凭证内容。手机确认时请选「记住我 / 长期」。
 - 公开评论默认关闭；不要在用户未明确要求时替用户修改 `autoComment`、`mentionName`，也不要试图绕过
-  `dmMode="only"` 或直接调用副作用工具。
+  `dmMode="only"` 或直接调用副作用工具。**没有客户端可用的「dm-only 下强制发一条公开评论」开关**：
+  `bili_reply` 的 `force`/`principal` 只来自服务端可信上下文，daemon 不暴露该覆盖；用户若确实想在
+  `dmMode="only"` 下临时发一条，请让其把 `dmMode` 临时改为 `both`，发完再改回 `only`（或使用其自己的
+  B 站客户端）。
+- 自动调度每个窗口每天最多尝试一次：失败也会标记该窗口已用，不会自动重试，下一次自动尝试在下一个
+  窗口。需要立即重试时调用 `bili_run_start` 触发手动轮（与自动轮共用互斥锁/run lock，不占用自动窗口
+  额度；显式手动轮不走 `manualCooldownMin` 冷却）。
 - 配置更新只接受文档化字段；`apiKey`/`token`/`BILI_AGENT_API_KEY` 等密钥字段会被拒绝。Provider 密钥只从
   daemon 进程的 `BILI_AGENT_API_KEY` 环境变量读取。
 - 本地令牌、API key、B 站凭证、私信正文不会出现在工具结果、诊断或错误消息中；不要试图在客户端侧打印或转发它们。

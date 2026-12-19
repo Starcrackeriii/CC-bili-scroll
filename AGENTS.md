@@ -35,7 +35,8 @@
    - `BILI_AGENT_API_KEY` 只放在 daemon 环境（Linux 权限 600 的 EnvironmentFile；Windows 用户环境变量或
      受限文件）。Provider 的 `providerBaseUrl` / `providerModel` / `providerSupportsImages` /
      `allowInsecureLocalProvider` 是普通配置，用 MCP `bili_config_update` 或 `<appHome>/config.json` 设置；
-     默认只接受 HTTPS，HTTP 仅允许回环主机且需显式 `allowInsecureLocalProvider: true`。
+     默认只接受 HTTPS，HTTP 仅允许回环主机且需显式 `allowInsecureLocalProvider: true`；
+     不接受带用户名/密码或查询字符串（`?...`）的 URL。
      密钥进不了 config.json（`bili_config_update` 拒绝密钥字段）。
    - 最小验证：`dsh-bili-scroll provider check`（只输出字段，不看密钥；退出码 0=已配置 / 1=未配置）、
      `dsh-bili-scroll diagnose`（脱敏）；或连上 MCP 客户端后调 `bili_status` / `bili_check`。
@@ -54,6 +55,9 @@
    （`dm_recipient_unconfigured` / `owner_unconfigured`）。
 7. **别擅自打开公开评论**（`autoComment` / `mentionName`）—— 那是拿用户的号说话；私信只对账号主人，
    不要试图绕过 `dmMode="only"` 或直接调用副作用工具。要用公开评论得让用户明确要求并自行配置要 @ 谁。
+   注意：没有面向客户端的「dm-only 模式下强制发一条公开评论」开关（`bili_reply` 的 `force`/`principal`
+   只来自服务端可信上下文，daemon 不暴露该覆盖）；用户若确实想在 `dmMode="only"` 下临时发一条，应把
+   `dmMode` 临时改成 `both`，发完再改回 `only`（或直接用他们自己的 B 站客户端）。
 
 ## 架构与目录（改代码时看这里）
 
@@ -160,6 +164,9 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 - **`bili_setup` 是探针，不是安装器**：依赖必须按 README 手动安装；不要向用户承诺自动装环境。
 - **`pythonPath` 启动期读取**；改配置后要重启 daemon。Provider 的 baseUrl/model 等普通字段是动态读取的
   （但仍需环境里的 `BILI_AGENT_API_KEY` 在 daemon 启动时存在，改环境文件后重启 daemon）。
+- **自动轮失败也会占用窗口**：per-window once-only 账本在自动轮启动前就落盘，失败后该窗口不会自动重试，
+  下一次自动尝试在下一个窗口；需要立即重试时用 `bili_run_start` 触发手动轮（共享互斥/run lock，
+  不占用自动窗口额度，显式手动轮不走 `manualCooldownMin` 冷却）。
 - **本地转写延迟任务**：Automation Service 的默认 ASR 延迟处理器当前未接线（返回 `asr_unavailable`），
   不要声称后台延迟转写已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。
 - **图片/客户端差异**：值班轮当前对封面/画面返回明确元数据降级；不同 MCP 客户端对图片块、工具命名/前缀、

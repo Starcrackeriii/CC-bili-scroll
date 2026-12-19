@@ -198,6 +198,48 @@ test('URLs with embedded credentials are rejected', () => {
   assert.equal(loaded.baseUrl, '')
 })
 
+test('base URL query strings are rejected so secret-looking query params never appear in output or config', (t) => {
+  const secret = 'sk-query-secret-123456789'
+  for (const providerBaseUrl of [
+    `https://api.example.test/v1?api_key=${secret}`,
+    `https://api.example.test/v1?token=${secret}&x=1`,
+    `https://api.example.test/v1?api-key=${secret}#frag`,
+  ]) {
+    const loaded = loadProviderConfig({
+      config: { ...BASE_CONFIG, providerBaseUrl },
+      env: ENV,
+    })
+    assert.equal(loaded.configured, false, `${providerBaseUrl} must be rejected`)
+    assert.equal(loaded.baseUrl, '')
+    const json = JSON.stringify(loaded)
+    assert.equal(json.includes(secret), false)
+    assert.equal(json.includes('api_key'), false)
+    assert.equal(json.includes('token'), false)
+  }
+
+  // The same scrubbing applies on the config-store path used by
+  // bili_config_get / bili_status / bili_diagnose.
+  const home = tempHome(t)
+  const saved = saveConfig(home, {
+    ...BASE_CONFIG,
+    providerBaseUrl: `https://api.example.test/v1?api_key=${secret}`,
+  })
+  assert.equal(saved.providerBaseUrl, '')
+  assert.equal(JSON.stringify(saved).includes(secret), false)
+  const raw = readFileSync(join(home, 'config.json'), 'utf8')
+  assert.equal(raw.includes(secret), false)
+  const cfg = loadConfig(home)
+  assert.equal(cfg.providerBaseUrl, '')
+  assert.equal(JSON.stringify(cfg).includes(secret), false)
+
+  const clean = loadProviderConfig({
+    config: { ...BASE_CONFIG, providerBaseUrl: 'https://api.example.test/v1' },
+    env: ENV,
+  })
+  assert.equal(clean.configured, true)
+  assert.equal(clean.baseUrl, 'https://api.example.test/v1')
+})
+
 test('valid base URL is canonicalized (trim, lowercase scheme/host, hash removed)', () => {
   const loaded = loadProviderConfig({
     config: {

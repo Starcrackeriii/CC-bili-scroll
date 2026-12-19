@@ -253,7 +253,7 @@ dsh-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
-| `providerBaseUrl` | `""` | Provider base URL。默认只接受 `https://`；适配器会自动补 `/chat/completions`（已带则不重复）。不接受带用户名/密码的 URL。 |
+| `providerBaseUrl` | `""` | Provider base URL。默认只接受 `https://`；适配器会自动补 `/chat/completions`（已带则不重复）。不接受带用户名/密码的 URL，也不接受查询字符串（`?...` —— 避免把密钥藏在 URL 里被配置/状态/诊断输出回显）。 |
 | `providerModel` | `""` | 模型名。 |
 | `providerSupportsImages` | `false` | 声明该模型/Provider 是否支持图片输入（传给 Provider 能力）。 |
 | `allowInsecureLocalProvider` | `false` | 仅当设为 `true` 时才允许 `http://localhost` / `http://127.0.0.1` / `http://[::1]` 本机测试端点；其他 `http://` 一律无效。 |
@@ -393,6 +393,10 @@ dsh-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 - **服务端授权是唯一事实来源**：即使 MCP 客户端自动批准工具调用，评论区/私信/收藏仍受服务端闸门、
   配置开关、目标校验、长度限制和额度限制；`bili_reply` 不接受模型传入 `force`/`principal`/`roundId`
   （只使用服务端可信上下文）；`bili_config_update` 拒绝任何密钥字段。
+- **dm-only 模式下没有「强制发一条公开评论」的客户端开关**：`bili_reply` 只从服务端可信上下文读取
+  `force`/`principal`，daemon 不暴露该覆盖，模型和 MCP 客户端都无法在 `dmMode="only"` 时强行发公开评论。
+  用户若确实想临时发一条，应自行把 `dmMode` 临时改为 `both`，发完再改回 `only`（或直接用他们自己的
+  B 站客户端）；不要替用户改配置绕过。
 - **密钥与隐私**：`BILI_AGENT_API_KEY` 只在 daemon 环境；本地令牌在 `<appHome>/secrets/local-token`
   （POSIX 0600）；B 站凭证、私信正文、人设、关键词等不会进入普通日志、诊断或工具状态输出；
   CLI/daemon 错误和日志统一脱敏。
@@ -424,6 +428,11 @@ dsh-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 调用 `bili_run_start` 会启动一轮内置 Agent Core 任务并立即返回持久化 `taskId`（`queued`）；用
 `bili_task_status` 轮询状态/结果摘要，用 `bili_task_cancel` 协作取消。手动轮与自动轮共享互斥锁，
 同一时间只跑一轮。客户端断开不会取消已接受的后台任务。
+
+自动调度每个窗口每天最多尝试一次：自动轮启动前就把该窗口记为已用，所以即使这一轮失败
+（例如 Provider 未配置或模型/工具报错），该窗口也不会自动重试，下一次自动尝试要等到下一个窗口。
+需要立刻重试时，可用 MCP `bili_run_start` 触发手动轮：它与自动轮共用互斥锁/run lock、不占用自动窗口
+额度，显式触发不受 `manualCooldownMin` 冷却限制。
 
 ## 依赖与致谢
 
