@@ -190,12 +190,13 @@ function fixture({ cfg = baseConfig, asrInstalled = false, run, clock = () => ne
       return { json: { ok: true, name }, images: [] }
     },
   }
-  const configStore = { get: () => ({ ...cfg, asrInstalled }) }
+  const configState = { cfg, asrInstalled }
+  const configStore = { get: () => ({ ...configState.cfg, asrInstalled: configState.asrInstalled }) }
   const duty = createDutyAgent({
     agentCore, bilibiliCore, stateStore, configStore, taskStore, clock, homeDir: '/home/user',
   })
   return {
-    appHome, duty, taskStore, stateStore, configStore, calls, biliCalls,
+    appHome, duty, taskStore, stateStore, configStore, configState, calls, biliCalls, bilibiliCore,
     cleanup: () => rmSync(appHome, { recursive: true, force: true }),
   }
 }
@@ -299,6 +300,132 @@ test('ASR tools validate inputs and delegate to the bilibili core', async () => 
     assert.deepEqual(byName('bili_transcribe_result').validate({ job_id: 'job-123', path: '/tmp/evil' }), { job_id: 'job-123' })
     await byName('bili_transcribe_start').execute({ bvid: BVID })
     assert.deepEqual(f.biliCalls.at(-1), { name: 'bili_transcribe_start', args: { bvid: BVID }, opts: { signal: undefined } })
+  } finally { f.cleanup() }
+})
+
+test('cover and frames tools degrade honestly instead of returning base64 blobs', async () => {
+  const f = fixture()
+  try {
+    const blob = 'A'.repeat(50000)
+    f.bilibiliCore.callRaw = async (name, args) => {
+      f.biliCalls.push({ name, args, raw: true })
+      return {
+        json: { ok: true, bvid: BVID, title: 'Cover metadata', duration: 60 },
+        images: [
+          { data: blob, mimeType: 'image/jpeg' },
+          { data: blob, mimeType: 'image/png' },
+        ],
+      }
+    }
+    const tools = f.duty.toolsForRun(baseConfig)
+    for (const name of ['bili_cover', 'bili_frames']) {
+      const tool = tools.find((entry) => entry.name === name)
+      const args = name === 'bili_frames' ? { bvid: BVID, num: 3 } : { bvid: BVID }
+      const result = await tool.execute(args)
+      const serialized = JSON.stringify(result)
+      assert.ok(serialized.length < 5000, `${name} result stays small`)
+      assert.equal(serialized.includes('A'.repeat(100)), false, `${name} must not include base64`)
+      assert.equal(result.images_available, false)
+      assert.equal(result.image_attached, false)
+      assert.equal(result.image_skip_reason, 'image_channel_unavailable')
+      assert.match(result.hint, /看不到画面|图片附件/)
+      assert.equal(result.title, 'Cover metadata')
+      assert.equal('images' in result, false)
+      assert.equal('truncated' in result, false)
+      assert.equal(f.biliCalls.at(-1).raw, true)
+    }
+  } finally { f.cleanup() }
+})
+
+test('fixed-path tools resolve day and month at execute time across rollover', async () => {
+  let now = new Date('2026-11-30T12:00:00.000Z')
+  const f = fixture({ clock: () => now })
+  try {
+    const tools = f.duty.toolsForRun(baseConfig)
+    const report = tools.find((tool) => tool.name === 'duty_report_append')
+    const seen = tools.find((tool) => tool.name === 'duty_seen_append')
+    const digest = tools.find((tool) => tool.name === 'duty_digest_append')
+
+    await report.execute({ text: `### ${BVID}\nnov 30 report` })
+    await digest.execute({ text: 'nov 30 digest' })
+    await seen.execute({ bvid: BVID, title: 'nov30', up: 'U', status: '挑了' })
+    assert.match(f.stateStore.readReport({ day: '2026-11-30' }), /nov 30 report/)
+    assert.match(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8'), /nov 30 digest/)
+
+    now = new Date('2026-12-01T12:00:00.000Z')
+    await report.execute({ text: `### ${BVID}\ndec 1 report` })
+    await digest.execute({ text: 'dec 1 digest' })
+    await seen.execute({ bvid: BVID, title: 'dec1', up: 'U', status: '跳过' })
+    assert.match(f.stateStore.readReport({ day: '2026-12-01' }), /dec 1 report/)
+    assert.equal(f.stateStore.readReport({ day: '2026-11-30' }).includes('dec 1 report'), false)
+    assert.match(readFileSync(join(f.appHome, 'digest', '2026-12.md'), 'utf8'), /dec 1 digest/)
+    assert.equal(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8').includes('dec 1 digest'), false)
+    assert.deepEqual(f.stateStore.readSeen({}).map((row) => row.day), ['2026-11-30', '2026-12-01'])
+  } finally { f.cleanup() }
+})
+
+test('runDuty round date is used by tools even when the clock advances mid-run', async () => {
+  let now = new Date('2026-11-07T12:00:00.000Z')
+  let tools
+  const f = fixture({
+    clock: () => now,
+    run: async (input) => {
+      now = new Date('2026-11-08T12:00:00.000Z')
+      await tools.find((tool) => tool.name === 'duty_report_append').execute(
+        { text: `### ${BVID}\nround report` },
+        { taskId: input.taskId, signal: input.signal },
+      )
+      return { state: 'completed', summary: 'done', error: null, usage: null }
+    },
+  })
+  try {
+    tools = f.duty.toolsForRun(baseConfig)
+    const result = await f.duty.runDuty({ trigger: 'auto' })
+    assert.equal(result.reportDay, '2026-11-07')
+    assert.match(f.stateStore.readReport({ day: '2026-11-07' }), /round report/)
+    assert.equal(f.stateStore.readReport({ day: '2026-11-08' }), null)
+  } finally { f.cleanup() }
+})
+
+test('delivery and ASR gates are re-checked at execute time and fail closed', async () => {
+  const cfg = {
+    ...baseConfig, autoComment: true, mentionName: 'owner', dmMode: 'both', dmUid: 7,
+    transcribe: true,
+  }
+  const f = fixture({ cfg, asrInstalled: true })
+  try {
+    const tools = f.duty.toolsForRun(cfg)
+    const byName = (name) => tools.find((tool) => tool.name === name)
+    const reply = byName('bili_reply')
+    const send = byName('bili_send_message')
+    const transcribe = byName('bili_transcribe_start')
+
+    cfg.autoComment = false
+    await assert.rejects(reply.execute({ bvid: BVID, text: 'nice', rpid: 0 }), /disabled/)
+    cfg.autoComment = true
+    cfg.dmMode = 'only'
+    await assert.rejects(reply.execute({ bvid: BVID, text: 'nice', rpid: 0 }), /disabled/)
+    assert.equal(f.biliCalls.length, 0)
+
+    await send.execute({ text: 'hello' })
+    assert.deepEqual(f.biliCalls.at(-1).args, { receiver_uid: 7, text: 'hello' })
+    cfg.dmUid = 8
+    await send.execute({ text: 'updated' })
+    assert.deepEqual(f.biliCalls.at(-1).args, { receiver_uid: 8, text: 'updated' })
+    cfg.dmUid = 0
+    await assert.rejects(send.execute({ text: 'nope' }), /disabled/)
+    cfg.dmUid = 7
+    cfg.dmMode = 'off'
+    await assert.rejects(send.execute({ text: 'nope' }), /disabled/)
+
+    await transcribe.execute({ bvid: BVID })
+    assert.equal(f.biliCalls.at(-1).name, 'bili_transcribe_start')
+    cfg.transcribe = false
+    await assert.rejects(transcribe.execute({ bvid: BVID }), /disabled/)
+    cfg.transcribe = true
+    f.configState.asrInstalled = false
+    await assert.rejects(transcribe.execute({ bvid: BVID }), /disabled/)
+    assert.equal(f.biliCalls.at(-1).name, 'bili_transcribe_start')
   } finally { f.cleanup() }
 })
 
