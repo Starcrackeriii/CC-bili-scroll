@@ -111,9 +111,14 @@ node ~/dsh-bili-scroll/bin/dsh-bili-scroll.mjs migrate --confirm
 
 1. 新 app home 里重新建好 Python venv（旧 `.venv` 不迁移），并把 `pythonPath` 指向新解释器；
 2. 旧配置里的 `providerBaseUrl` / `providerModel` 若为空或是旧 DSH 字段，请按下面配置内置 Provider；
-3. 检查 `<appHome>/bili_credential.json` 权限（迁移是复制文件，不保证目标 ACL/权限已收紧）：
+3. **设置数字私信收件人 UID**（`dmOwnerUid` 或 `dmUid`）：独立版不再按昵称（`mentionName`）解析 UID，
+   旧版只填昵称的用户迁移后私信投递/自动回复会明确失败（`dm_recipient_unconfigured` /
+   `owner_unconfigured`）。登录后用 `bili_whoami` 查看自己的 UID，再通过 MCP `bili_config_update`
+   （`{ "patch": { "dmOwnerUid": 123456 } }`）或 `<appHome>/config.json` 设置；迁移不复制旧的
+   `uid-cache.json`；
+4. 检查 `<appHome>/bili_credential.json` 权限（迁移是复制文件，不保证目标 ACL/权限已收紧）：
    `chmod 600 "$APP_HOME/bili_credential.json"`；
-4. 旧 DSH 的 `dshBin`、`headlessProfile`、`overlayMcp`、`workspace` 等字段不再参与独立版运行。
+5. 旧 DSH 的 `dshBin`、`headlessProfile`、`overlayMcp`、`workspace` 等字段不再参与独立版运行。
 
 ## 2. 密钥与用户环境文件（权限 600）
 
@@ -328,5 +333,5 @@ systemctl --user start dsh-bili-scroll
 - `BILI_AGENT_API_KEY` 只在 daemon 环境文件中；`config.json` 不含密钥；日志/诊断/状态输出会脱敏。
 - 服务以你的用户运行，能读写你的 app home；请确保 `~/.config/dsh-bili-scroll/env`、app home 的
   `secrets/` 和 `bili_credential.json` 不对其他用户可读。
-- 公开评论默认关闭；私信只响应配置/识别的账号主人；写操作均由服务端闸门和额度/去重保护，
+- 公开评论默认关闭；私信只响应配置的账号主人；写操作均由服务端闸门和额度/去重保护，
   与 MCP 客户端审批 UI 无关。

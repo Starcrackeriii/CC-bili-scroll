@@ -79,15 +79,21 @@ try {
     .filter((dir) => existsSync(dir))
     .flatMap(walkJs)
   const forbiddenSpecifier = /^(?:@deepseek-ai\/|(?:\.\.?\/)+(?:lib\/)?(?:hostdeps|uvfetch|diagnose|uid)\.mjs$|(?:\.\.?\/)+(?:client|index)\.js$)/m
-  const importRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g
+  const importPatterns = [
+    /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ]
   let badImports = []
   for (const file of runtimeFiles) {
     const text = readFileSync(file, 'utf8')
-    for (const match of text.matchAll(importRe)) {
-      if (forbiddenSpecifier.test(match[1])) badImports.push(`${path.relative(ROOT, file)} -> ${match[1]}`)
+    for (const re of importPatterns) {
+      for (const match of text.matchAll(re)) {
+        if (forbiddenSpecifier.test(match[1])) badImports.push(`${path.relative(ROOT, file)} -> ${match[1]}`)
+      }
     }
   }
-  check(badImports.length === 0, `运行时 JS 无 DSH/旧入口 import（扫描 ${runtimeFiles.length} 个文件）${badImports.length ? `：${badImports.join('; ')}` : ''}`)
+  check(badImports.length === 0, `运行时 JS 无 DSH/旧入口 import/require（扫描 ${runtimeFiles.length} 个文件）${badImports.length ? `：${badImports.join('; ')}` : ''}`)
   for (const asset of ['vendor/bilibili-mcp/mcp_server.py', 'lib/asr.py', 'lib/favops.py', 'prompts/duty.md']) {
     check(existsSync(path.join(ROOT, asset)), `包含运行时资源 ${asset}`)
   }
@@ -152,4 +158,4 @@ if (failures.length > 0) {
 } else {
   console.log('\nselfcheck 全部通过（临时目录已清理，未触碰真实 app home / 凭证）')
 }
-process.exit(exitCode)
+process.exitCode = exitCode

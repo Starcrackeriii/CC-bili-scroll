@@ -48,7 +48,10 @@
 6. **旧 DSH 数据迁移**（仅旧用户）：`dsh-bili-scroll migrate --preview`（只读）先看冲突/警告，停 daemon 后
    `--confirm`（冲突目标先备份到 `<target>/.migration-backup/`，原子复制，不删除源目录）。默认来源
    `--source` > `$DSH_HOME/bili-duty` > `~/.dsh/bili-duty`；`--include-logs` 可选但默认不迁日志。
-   不迁 venv/缓存/锁/旧会话；迁移后重建 venv、设置 `pythonPath`、配置 Provider，并检查凭证文件权限。
+   不迁 venv/缓存/锁/旧会话，也不迁旧 `uid-cache.json`；迁移后重建 venv、设置 `pythonPath`、配置 Provider，
+   并检查凭证文件权限。**旧版只填 `mentionName` 昵称的用户必须设置数字 `dmOwnerUid` 或 `dmUid`**
+   （登录后用 `bili_whoami` 查自己的 UID）；独立版不再按昵称解析 UID，未设置时私信投递/自动回复会明确失败
+   （`dm_recipient_unconfigured` / `owner_unconfigured`）。
 7. **别擅自打开公开评论**（`autoComment` / `mentionName`）—— 那是拿用户的号说话；私信只对账号主人，
    不要试图绕过 `dmMode="only"` 或直接调用副作用工具。要用公开评论得让用户明确要求并自行配置要 @ 谁。
 
@@ -83,7 +86,8 @@
 - `prompts/duty.md` —— 可编辑值班章程（升级保留用户改动，新版落 `duty.md.new`，见 `lib/state.mjs` 的
   `ensureCharter`）。
 - `vendor/bilibili-mcp/` —— 内置 Python MCP（MIT，AGI_Ananas；`mcp_server.py` 等；改动后跑相关 JS 测试）。
-- `docs/` —— `mcp-clients.md`、`service-linux.md`、`service-windows.md`，以及 `superpowers/` 下的设计与计划稿。
+- `docs/` —— `mcp-clients.md`、`service-linux.md`、`service-windows.md`（随 npm 包发布），以及
+  `superpowers/` 下的设计与计划稿（仅仓库保留，不随 npm 包发布）。
 - `test/` —— Node `node:test` 测试（`npm test` 即 `node --test`）：daemon 集成、MCP server/tools/bridge、
   automation、state/task/conversation、actions/history、data-migration、local-auth/lock、provider、updater、
   duty-context/duty-dm/persona、app-home/config-store 等（不随 npm 包发布）。

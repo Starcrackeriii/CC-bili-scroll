@@ -61,7 +61,7 @@ npm link                      # 可选：让 dsh-bili-scroll 命令进入 PATH
 node bin/dsh-bili-scroll.mjs --help
 ```
 
-安装后可用 `dsh-bili-scroll --help` 查看命令（若未做全局链接，则用
+安装后可用 `dsh-bili-scroll --help` 查看以下命令（若未做全局链接，则用
 `node /绝对路径/dsh-bili-scroll/bin/dsh-bili-scroll.mjs ...` 等价调用）：
 
 ```text
@@ -73,6 +73,10 @@ dsh-bili-scroll diagnose                  输出脱敏诊断信息
 dsh-bili-scroll provider check            检查 Provider 配置（只报字段，不打印密钥）
 dsh-bili-scroll --help                    显示帮助
 ```
+
+也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并用临时
+app home + 回环临时端口启动一次 daemon、经 MCP SDK 握手与 `bili_status` 调用后优雅停止，不碰真实
+数据/凭证）。
 
 > 旧版 DSH 插件的安装方式已不再适用；本产品不提供 DSH 设置页，也不作为 DSH 插件加载。
 > 旧 DSH 插件用户请先看下面的「从旧 DSH 插件迁移」。
@@ -360,16 +364,21 @@ dsh-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
   （`copy` / `skip-identical` / `backup-and-copy`）与大小、`conflicts: N` 及 `warnings`。
 - **确认迁移**只处理固定白名单：`config.json`、`bili_credential.json`、`duty.md`、`duty.md.new`、
   `charter.sha256`、`seen.md`、`comments.md`、`dm-*.json/jsonl`、`state.json`、`verify-state.json`、
-  `local-override.json`、`uid-cache.json`，以及固定命名格式的 `out/YYYY-MM-DD.md`、`digest/YYYY-MM.md`、
+  `local-override.json`，以及固定命名格式的 `out/YYYY-MM-DD.md`、`digest/YYYY-MM.md`、
   `seen/YYYY-MM.md`、`reports/BV...-YYYY-MM-DD.md`。日志仅在 `--include-logs` 时迁移
   （`duty.log`、`duty.log.1`、`install.log`、`asr-install.log`）。
 - 冲突目标先备份到 `<target>/.migration-backup/<时间戳>-<随机>/<相对路径>`，再原子复制；
   内容相同的文件跳过（重复执行幂等）；**永远不会删除或移动源文件**；单文件失败独立记录在 `errors`
   中并使命令退出码为 1。预览/输出不包含任何凭证内容。
-- **不迁移**：运行时脚本、虚拟环境（`.venv` / `.venv-asr`）、缓存、锁、DSH 会话指针/私信 transcript。
+- **不迁移**：运行时脚本、虚拟环境（`.venv` / `.venv-asr`）、缓存、锁、DSH 会话指针/私信 transcript，
+  以及旧的 `uid-cache.json`（旧版昵称→UID 缓存；独立版不读取）。
 - 迁移后请：按上一节重建 Python 环境并设置 `pythonPath`；配置 `providerBaseUrl`/`providerModel`
-  与 `BILI_AGENT_API_KEY`；检查 `<appHome>/bili_credential.json` 权限（迁移只复制文件）：
-  Linux `chmod 600`，Windows 用 `icacls` 收紧；再启动 daemon 验证 `bili_whoami` / `bili_status`。
+  与 `BILI_AGENT_API_KEY`；**配置数字私信收件人 UID**（`dmOwnerUid` 或 `dmUid`）：旧版若只填了
+  `mentionName` 昵称而没有数字 `dmUid`，独立版不会再按昵称解析 UID，未设置时私信投递/自动回复会明确失败
+  （`dm_recipient_unconfigured` / `owner_unconfigured`）。可在登录后用 `bili_whoami` 查看自己的 UID，
+  再通过 `bili_config_update`（`{ "patch": { "dmOwnerUid": 123456 } }`）或 `<appHome>/config.json` 设置。
+  检查 `<appHome>/bili_credential.json` 权限（迁移只复制文件）：Linux `chmod 600`，Windows 用
+  `icacls` 收紧；再启动 daemon 验证 `bili_whoami` / `bili_status`。
   旧 DSH 的 `dshBin`、`headlessProfile`、`overlayMcp`、`workspace`、`modelProvider`、`modelName`
   字段可能留在迁移后的 `config.json` 里，但独立版不再使用它们。
 

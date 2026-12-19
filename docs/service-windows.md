@@ -104,18 +104,22 @@ $env:HF_HUB_DISABLE_XET = "1"
   migrate --confirm --source "D:\old\bili-duty"
 ```
 
-迁移不会复制 `.venv` / `.venv-asr` / 缓存 / 锁 / 旧 DSH 会话。完成后请：
+迁移不会复制 `.venv` / `.venv-asr` / 缓存 / 锁 / 旧 DSH 会话，也不复制旧的 `uid-cache.json`。完成后请：
 
 1. 按上一节重建新 venv，设置 `pythonPath`（Windows 路径用 `.venv\Scripts\python.exe`）；
 2. 配置内置 Provider（见第 4 节）—— 旧 DSH 的 `modelProvider`/`modelName`/`dshBin` 等不再生效；
-3. 收紧迁移过来的凭证文件权限（迁移只复制文件，不保证目标 ACL 已收紧）：
+3. **设置数字私信收件人 UID**（`dmOwnerUid` 或 `dmUid`）：独立版不再按昵称（`mentionName`）解析 UID，
+   旧版只填昵称的用户迁移后私信投递/自动回复会明确失败（`dm_recipient_unconfigured` /
+   `owner_unconfigured`）。登录后用 `bili_whoami` 查看自己的 UID，再通过 MCP `bili_config_update`
+   （`{ "patch": { "dmOwnerUid": 123456 } }`）或 `<appHome>\config.json` 设置；
+4. 收紧迁移过来的凭证文件权限（迁移只复制文件，不保证目标 ACL 已收紧）：
 
 ```powershell
 $cred = "$env:LOCALAPPDATA\dsh-bili-scroll\bili_credential.json"
 icacls "$cred" /inheritance:r /grant:r "${env:USERNAME}:F"
 ```
 
-4. 启动 daemon 后验证 `bili_whoami` / `bili_status`。
+5. 启动 daemon 后验证 `bili_whoami` / `bili_status`。
 
 ## 2. 密钥与环境变量（不要写进任务或仓库）
 

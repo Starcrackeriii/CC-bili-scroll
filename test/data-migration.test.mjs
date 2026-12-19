@@ -32,7 +32,6 @@ const ELIGIBLE = [
   'state.json',
   'verify-state.json',
   'local-override.json',
-  'uid-cache.json',
   'out/2026-11-07.md',
   'digest/2026-11.md',
   'seen/2026-10.md',
@@ -42,6 +41,7 @@ const ELIGIBLE = [
 const NON_DATA = [
   'dm-session.json',
   'dm-lock.json',
+  'uid-cache.json',
   'run-lock.json',
   'headless-overlay.yml',
   'mcp_server.py',
