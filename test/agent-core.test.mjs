@@ -777,3 +777,73 @@ test('accepts a Map tool registry and rejects duplicate concurrent runs of the s
   const result = await runPromise
   assert.equal(result.state, 'cancelled')
 })
+
+test('per-run tools replace the base registry, stay allowlisted, and completionCheck can reject completion', async (t) => {
+  const executed = []
+  const baseTool = toolDef('echo', {
+    execute: async (args) => { executed.push(['base', args]); return { ok: true } },
+  })
+  const runTool = toolDef('echo', {
+    execute: async (args) => { executed.push(['run', args]); return { ok: true } },
+  })
+
+  const first = setup(t, {
+    tools: [baseTool],
+    script: [
+      toolResponse([{ id: 'c1', name: 'echo', arguments: { v: 1 } }]),
+      textResponse('final'),
+    ],
+  })
+  const accepted = await first.core.run({
+    taskId: first.taskId,
+    messages: USER_MESSAGES,
+    allowedTools: ['echo'],
+    tools: [runTool],
+    completionCheck: ({ finalText }) => finalText === 'final' ? true : { ok: false, code: 'bad', message: 'bad' },
+  })
+  assert.equal(accepted.state, 'completed')
+  assert.deepEqual(executed, [['run', { v: 1 }]])
+  assert.deepEqual(first.calls[0].tools.map((tool) => tool.name), ['echo'])
+
+  // Per-run tools still obey the allowedTools allowlist.
+  const gated = setup(t, {
+    tools: [baseTool],
+    script: [toolResponse([{ id: 'c1', name: 'echo', arguments: { v: 2 } }])],
+  })
+  const blocked = await gated.core.run({
+    taskId: gated.taskId,
+    messages: USER_MESSAGES,
+    allowedTools: [],
+    tools: [runTool],
+  })
+  assert.equal(blocked.state, 'failed')
+  assert.equal(blocked.error.code, 'tool_not_allowed')
+  assert.deepEqual(executed, [['run', { v: 1 }]])
+
+  // Rejected completion persists a truthful failed task with the requested code.
+  const rejected = setup(t, {
+    tools: [baseTool],
+    script: [textResponse('claimed done')],
+  })
+  const verdict = await rejected.core.run({
+    taskId: rejected.taskId,
+    messages: USER_MESSAGES,
+    allowedTools: [],
+    completionCheck: () => ({ ok: false, code: 'missing_send', message: 'required side effect missing' }),
+  })
+  assert.equal(verdict.state, 'failed')
+  assert.equal(verdict.error.code, 'missing_send')
+  const task = rejected.taskStore.get(rejected.taskId)
+  assert.equal(task.state, 'failed')
+  assert.equal(task.error.code, 'missing_send')
+  assert.equal(task.result.summary, null)
+
+  // Invalid per-run tools are rejected before touching task state.
+  const invalid = setup(t, { script: [textResponse('never')] })
+  await assert.rejects(
+    () => invalid.core.run({ taskId: invalid.taskId, messages: USER_MESSAGES, allowedTools: [], tools: [{ name: 'bad' }] }),
+    TypeError,
+  )
+  assert.equal(invalid.taskStore.get(invalid.taskId).state, 'queued')
+  assert.equal(invalid.calls.length, 0)
+})

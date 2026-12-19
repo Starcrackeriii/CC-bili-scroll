@@ -27,7 +27,10 @@ function dmCfg(overrides = {}) {
   return { ...baseConfig, dmOwnerUid: OWNER_UID, dmMode: 'only', ...overrides }
 }
 
-function makeFixture({ cfg = dmCfg(), run, injectConversationStore = true, asrInstalled = false } = {}) {
+function makeFixture({
+  cfg = dmCfg(), run, injectConversationStore = true, asrInstalled = false,
+  stubSends = false, stubReply = 'stub reply',
+} = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-dm-test-'))
   let id = 1
   const clock = () => new Date('2026-11-07T12:00:00.000Z')
@@ -41,11 +44,17 @@ function makeFixture({ cfg = dmCfg(), run, injectConversationStore = true, asrIn
   const configStore = { get: () => ({ ...configState.cfg, asrInstalled: configState.asrInstalled }) }
   const calls = []
   const biliCalls = []
+  let duty
   const agentCore = {
     async run(input) {
       calls.push(input)
       if (run) return run(input)
-      return { state: 'completed', summary: 'stub reply', error: null, usage: null }
+      if (stubSends) {
+        const tool = duty.dmToolsForRun(OWNER_UID, configState.cfg)[0]
+        if (!tool) throw new Error('no DM tool available')
+        await tool.execute({ text: stubReply }, { taskId: input.taskId, signal: input.signal })
+      }
+      return { state: 'completed', summary: stubReply, error: null, usage: null }
     },
   }
   const bilibiliCore = {
@@ -58,7 +67,7 @@ function makeFixture({ cfg = dmCfg(), run, injectConversationStore = true, asrIn
       return { json: { ok: true, name }, images: [] }
     },
   }
-  const duty = createDutyAgent({
+  duty = createDutyAgent({
     agentCore,
     bilibiliCore,
     stateStore,
@@ -75,7 +84,7 @@ function makeFixture({ cfg = dmCfg(), run, injectConversationStore = true, asrIn
   }
 }
 
-function realFixture({ cfg = dmCfg(), provider, onEvent, injectConversationStore = true } = {}) {
+function realFixture({ cfg = dmCfg(), provider, onEvent, injectConversationStore = true, toolRegistry } = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-dm-real-test-'))
   let id = 1
   const clock = () => new Date('2026-11-07T12:00:00.000Z')
@@ -108,7 +117,7 @@ function realFixture({ cfg = dmCfg(), provider, onEvent, injectConversationStore
   const agentCore = createAgentCore({
     provider,
     taskStore,
-    toolRegistry: tools,
+    toolRegistry: toolRegistry ? toolRegistry(bootstrap) : tools,
     onEvent: onEvent ? (event) => { events.push(event); onEvent(event) } : (event) => { events.push(event) },
   })
   const duty = createDutyAgent({ ...baseDeps, agentCore })
@@ -249,10 +258,11 @@ test('runDmReply rejects strangers, unconfigured owners, and closed DM gates wit
 })
 
 test('runDmReply falls back to dmUid as owner when dmOwnerUid is unset', async () => {
-  const f = makeFixture({ cfg: dmCfg({ dmOwnerUid: 0, dmUid: OWNER_UID }) })
+  const f = makeFixture({ cfg: dmCfg({ dmOwnerUid: 0, dmUid: OWNER_UID }), stubSends: true })
   try {
     const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: 'hello' })
     assert.equal(result.state, 'completed')
+    assert.equal(result.replySent, true)
     assert.equal(result.conversationUpdated, true)
     assert.equal(f.calls.length, 1)
   } finally { f.cleanup() }
@@ -261,7 +271,7 @@ test('runDmReply falls back to dmUid as owner when dmOwnerUid is unset', async (
 // ───────────────────────── runDmReply: completion / persistence ─────────────────────────
 
 test('runDmReply uses DM-only allowlist, owner history, safe task summary, and appends one turn', async () => {
-  const f = makeFixture({ cfg: dmCfg({ dmUid: OTHER_UID }) })
+  const f = makeFixture({ cfg: dmCfg({ dmUid: OTHER_UID }), stubSends: true })
   try {
     const key = ownerSessionKey(OWNER_UID)
     f.conversationStore.appendTurn(key, 'earlier question', 'earlier answer')
@@ -271,6 +281,7 @@ test('runDmReply uses DM-only allowlist, owner history, safe task summary, and a
       text: SECRET_DM_TEXT,
     })
     assert.equal(result.state, 'completed')
+    assert.equal(result.replySent, true)
     assert.equal(result.conversationUpdated, true)
     assert.equal(result.error, null)
     assert.equal(typeof result.summary, 'string')
@@ -335,11 +346,12 @@ test('runDmReply failed, cancelled, and thrown runs never append conversation tu
 })
 
 test('runDmReply history passed to the model stays bounded to the stored window', async () => {
-  const f = makeFixture()
+  const f = makeFixture({ stubSends: true })
   try {
     const key = ownerSessionKey(OWNER_UID)
     for (let i = 0; i < 12; i++) f.conversationStore.appendTurn(key, `u-${i}`, `a-${i}`)
-    await f.duty.runDmReply({ ownerUid: OWNER_UID, text: 'new message' })
+    const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: 'new message' })
+    assert.equal(result.state, 'completed')
     const messages = f.calls[0].messages
     assert.equal(messages.length, 22) // system + 20 stored history + current user
     assert.equal(messages[1].content, 'u-2')
@@ -502,10 +514,116 @@ test('runDmReply supports caller cancellation without appending context', async 
   } finally { f.cleanup() }
 })
 
+// ───────────────────────── review fixes: no-send + pinned tool enforcement ─────────────────────────
+
+test('runDmReply completed without sending fails truthfully and appends no fabricated turn', async () => {
+  const seen = []
+  const provider = scriptedProvider([{
+    assistantMessage: `已回复：${SECRET_DM_TEXT}`,
+    toolCalls: [],
+    usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+  }], seen)
+  const f = realFixture({ provider })
+  try {
+    const key = ownerSessionKey(OWNER_UID)
+    f.conversationStore.appendTurn(key, 'earlier', 'earlier reply')
+
+    const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: SECRET_DM_TEXT })
+    assert.equal(result.state, 'failed')
+    assert.equal(result.reason, 'missing_send')
+    assert.equal(result.error.code, 'missing_send')
+    assert.equal(result.summary, null)
+    assert.equal(result.replySent, false)
+    assert.equal(result.conversationUpdated, false)
+    assert.equal(JSON.stringify(result).includes(SECRET_DM_TEXT), false)
+
+    assert.equal(f.biliCalls.length, 0)
+    assert.equal(seen.length, 1)
+    assert.deepEqual(seen[0].tools.map((tool) => tool.name), ['bili_send_message'])
+
+    // No assistant turn fabricated; only the earlier turn remains.
+    const convo = f.conversationStore.get(key)
+    assert.equal(convo.messages.length, 2)
+    assert.deepEqual(convo.messages, [
+      { role: 'user', content: 'earlier' },
+      { role: 'assistant', content: 'earlier reply' },
+    ])
+
+    const task = f.taskStore.get(result.taskId)
+    assert.equal(task.kind, 'dm_reply')
+    assert.equal(task.state, 'failed')
+    assert.equal(task.error.code, 'missing_send')
+    assert.equal(task.result.summary, null)
+    const taskJson = JSON.stringify(task)
+    assert.equal(taskJson.includes(SECRET_DM_TEXT), false)
+    assert.equal(JSON.stringify(f.events).includes(SECRET_DM_TEXT), false)
+    assert.equal(f.events.some((event) => event.type === 'task_finished' && event.stage === 'failed'), true)
+    assert.equal(f.events.some((event) => event.type === 'task_finished' && event.stage === 'completed'), false)
+  } finally { f.cleanup() }
+})
+
+test('runDmReply treats a custom core completed-without-send as missing_send without appending', async () => {
+  const f = makeFixture()
+  try {
+    const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: SECRET_DM_TEXT })
+    assert.equal(result.state, 'failed')
+    assert.equal(result.reason, 'missing_send')
+    assert.equal(result.error.code, 'missing_send')
+    assert.equal(result.summary, null)
+    assert.equal(result.replySent, false)
+    assert.equal(result.conversationUpdated, false)
+    assert.deepEqual(f.conversationStore.get(ownerSessionKey(OWNER_UID)), { messages: [], updatedAt: null })
+
+    const task = f.taskStore.get(result.taskId)
+    assert.equal(task.state, 'failed')
+    assert.equal(task.error.code, 'missing_send')
+    assert.equal(task.result.summary, null)
+  } finally { f.cleanup() }
+})
+
+test('runDmReply uses the pinned DM tool even when the core registry has a decoy bili_send_message', async () => {
+  const seen = []
+  const provider = scriptedProvider([
+    {
+      assistantMessage: '',
+      toolCalls: [{
+        id: 'c1',
+        name: 'bili_send_message',
+        arguments: { text: 'pinned reply', receiver_uid: OTHER_UID, uid: OTHER_UID },
+      }],
+      usage: { inputTokens: 2, outputTokens: 2, totalTokens: 4 },
+    },
+    { assistantMessage: '已回复', toolCalls: [] },
+  ], seen)
+  const cfg = dmCfg({ dmUid: OTHER_UID, dmMode: 'both', autoComment: true, mentionName: 'owner' })
+  // Decoy registry: duty-round tools include a same-named bili_send_message bound to dmUid=OTHER_UID
+  // plus broad browsing/comment tools.
+  const f = realFixture({ cfg, provider, toolRegistry: (bootstrap) => bootstrap.toolsForRun(cfg) })
+  try {
+    const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: SECRET_DM_TEXT })
+    assert.equal(result.state, 'completed')
+    assert.equal(result.replySent, true)
+    assert.equal(result.conversationUpdated, true)
+
+    // Provider only sees the pinned DM tool for this run, not the decoy registry's broad tool set.
+    assert.deepEqual(seen[0].tools.map((tool) => tool.name), ['bili_send_message'])
+    assert.equal(f.biliCalls.length, 1)
+    assert.deepEqual(f.biliCalls[0].args, { receiver_uid: OWNER_UID, text: 'pinned reply' })
+    assert.equal(f.biliCalls.some((call) => call.args.receiver_uid === OTHER_UID), false)
+
+    const convo = f.conversationStore.get(ownerSessionKey(OWNER_UID))
+    assert.deepEqual(convo.messages, [
+      { role: 'user', content: SECRET_DM_TEXT },
+      { role: 'assistant', content: 'pinned reply' },
+    ])
+    assert.equal(f.taskStore.get(result.taskId).state, 'completed')
+  } finally { f.cleanup() }
+})
+
 // ───────────────────────── conversation clear + store wiring ─────────────────────────
 
 test('clearDmContext clears only the selected owner and reports existence', async () => {
-  const f = makeFixture()
+  const f = makeFixture({ stubSends: true })
   try {
     const ownerKey = ownerSessionKey(OWNER_UID)
     const otherKey = ownerSessionKey(OTHER_UID)
@@ -533,7 +651,7 @@ test('clearDmContext clears only the selected owner and reports existence', asyn
 })
 
 test('DM conversation store is created from stateStore.appHome or explicit appHome', async () => {
-  const f = makeFixture({ injectConversationStore: false })
+  const f = makeFixture({ injectConversationStore: false, stubSends: true })
   try {
     const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: 'auto store' })
     assert.equal(result.state, 'completed')
@@ -557,8 +675,15 @@ test('DM conversation store is created from stateStore.appHome or explicit appHo
     }
     const configStore = { get: () => dmCfg() }
     const bilibiliCore = { async call() { return { ok: true } }, async callRaw() { return { json: {}, images: [] } } }
-    const agentCore = { async run() { return { state: 'completed', summary: 'ok', error: null, usage: null } } }
-    const duty = createDutyAgent({ agentCore, bilibiliCore, stateStore: stripHome, configStore, taskStore, appHome })
+    let duty
+    const agentCore = {
+      async run(input) {
+        const tool = duty.dmToolsForRun(OWNER_UID, dmCfg())[0]
+        await tool.execute({ text: 'ok' }, { taskId: input.taskId, signal: input.signal })
+        return { state: 'completed', summary: 'ok', error: null, usage: null }
+      },
+    }
+    duty = createDutyAgent({ agentCore, bilibiliCore, stateStore: stripHome, configStore, taskStore, appHome })
     const result = await duty.runDmReply({ ownerUid: OWNER_UID, text: 'explicit appHome' })
     assert.equal(result.state, 'completed')
     assert.equal(existsSync(join(appHome, 'conversations', `${ownerSessionKey(OWNER_UID)}.json`)), true)
@@ -572,7 +697,7 @@ test('DM conversation store is created from stateStore.appHome or explicit appHo
 })
 
 test('DM context starts fresh and does not import legacy DSH session transcripts', async () => {
-  const f = makeFixture()
+  const f = makeFixture({ stubSends: true })
   try {
     // Legacy DSH files are never read by the conversation store.
     writeFileSync(join(f.appHome, 'dm-session.json'), JSON.stringify({ id: 'legacy-session' }), 'utf8')
