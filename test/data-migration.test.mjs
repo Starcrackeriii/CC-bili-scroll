@@ -150,7 +150,8 @@ test('preview 只读：不创建目标目录，按固定白名单列出可迁移
   for (const entry of preview.files) {
     assert.equal(entry.action, 'copy')
     assert.equal(entry.size, sizeOfText(contents[entry.path]))
-    assert.equal(entry.sha256, sha256OfText(contents[entry.path]))
+    assert.deepEqual(Object.keys(entry).sort(), ['action', 'path', 'size', 'target'])
+    assert.equal('sha256' in entry, false)
     assert.deepEqual(entry.target, { exists: false })
   }
 
@@ -158,6 +159,9 @@ test('preview 只读：不创建目标目录，按固定白名单列出可迁移
   assert.equal(serialized.includes('SESSDATA-SECRET-VALUE'), false)
   assert.equal(serialized.includes('bili-jct-secret'), false)
   assert.equal(serialized.includes('fixture:config.json'), false)
+  // 内容摘要也不得出现在返回元数据里
+  assert.equal(serialized.includes(sha256OfText(contents['bili_credential.json'])), false)
+  assert.equal(serialized.includes(sha256OfText(contents['config.json'])), false)
 })
 
 test('无冲突复制：只复制白名单数据，原文件保留', (t) => {
@@ -239,8 +243,12 @@ test('目标内容相同则 skip-identical；冲突目标先备份再复制', (t
   assert.equal(entryOf(preview, 'config.json').action, 'backup-and-copy')
   assert.equal(entryOf(preview, 'seen.md').action, 'skip-identical')
   assert.equal(entryOf(preview, 'duty.md').action, 'copy')
-  assert.equal(entryOf(preview, 'config.json').target.exists, true)
-  assert.equal(entryOf(preview, 'config.json').target.sha256, sha256OfText('{"perDay":2}\n'))
+  const conflictTarget = entryOf(preview, 'config.json').target
+  assert.equal(conflictTarget.exists, true)
+  assert.deepEqual(Object.keys(conflictTarget).sort(), ['exists', 'size'])
+  assert.equal(conflictTarget.size, sizeOfText('{"perDay":2}\n'))
+  assert.equal(JSON.stringify(preview).includes(sha256OfText('{"perDay":2}\n')), false)
+  assert.equal(JSON.stringify(preview).includes(sha256OfText('{"perDay":9}\n')), false)
   assert.deepEqual(preview.conflicts, [{ path: 'config.json', type: 'different-content' }])
   assert.deepEqual(preview.warnings, [])
 
@@ -545,16 +553,21 @@ test('返回结果与告警不包含凭证/配置/日志内容', (t) => {
   for (const marker of markers) assert.equal(previewText.includes(marker), false, `preview 泄漏了 ${marker}`)
 
   const cred = entryOf(preview, 'bili_credential.json')
-  assert.deepEqual(Object.keys(cred).sort(), ['action', 'path', 'sha256', 'size', 'target'])
+  assert.deepEqual(Object.keys(cred).sort(), ['action', 'path', 'size', 'target'])
+  assert.equal('sha256' in cred, false)
   assert.equal(cred.action, 'copy')
   assert.equal(cred.size, sizeOfText(credentialText))
-  assert.equal(cred.sha256, sha256OfText(credentialText))
+  const credentialHash = sha256OfText(credentialText)
+  assert.equal(previewText.includes(credentialHash), false, 'preview 泄漏了内容摘要')
+  assert.equal(previewText.includes('sha256'), false)
 
   // 让凭证复制失败以检查错误信息也不带内容
   mkdirSync(join(targetHome, 'bili_credential.json'), { recursive: true })
   const result = executeMigration({ sourceHome, targetHome, preview, confirmed: true, includeLogs: true })
   const resultText = JSON.stringify(result)
   for (const marker of markers) assert.equal(resultText.includes(marker), false, `execute 结果泄漏了 ${marker}`)
+  assert.equal(resultText.includes(credentialHash), false, 'execute 结果泄漏了内容摘要')
+  assert.equal(resultText.includes('sha256'), false)
 
   assert.ok(result.copied.includes('config.json'))
   assert.ok(result.copied.includes('duty.log'))
