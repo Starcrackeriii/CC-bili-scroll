@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createAutomationService } from '../lib/automation-service.mjs'
+import { createDutyAgent } from '../lib/duty-agent.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
-import { dayKey } from '../lib/state.mjs'
+import { dayKey, WINDOWS, inWindow } from '../lib/state.mjs'
 
 const MONDAY_NOON = '2026-11-09T04:00:00.000Z' // 北京时间周一 12:00
 const MONDAY_OFFPEAK = '2026-11-09T03:00:00.000Z' // 北京时间周一 11:00
@@ -123,14 +124,14 @@ function makeWorld(options = {}) {
   const fakeDmService = {
     loadCredential: () => (dmState.credentialAvailable ? dmState.cred : null),
     myUid: (cred) => Number(cred?.dedeuserid) || Number(dmState.myUidValue) || 0,
-    listSessions: async (cred) => {
+    listSessions: async (cred, signal) => {
       dmState.listCalls.push(cred)
-      if (dmState.listImpl) return dmState.listImpl(cred)
+      if (dmState.listImpl) return dmState.listImpl(cred, signal)
       return dmState.sessions.map((s) => ({ ...s }))
     },
-    fetchMsgs: async (cred, uid, size) => {
+    fetchMsgs: async (cred, uid, size, signal) => {
       dmState.fetchCalls.push({ uid, size })
-      if (dmState.fetchImpl) return dmState.fetchImpl(uid, size)
+      if (dmState.fetchImpl) return dmState.fetchImpl(uid, size, signal)
       return (dmState.messages[uid] ?? []).map((m) => ({ ...m }))
     },
   }
@@ -333,6 +334,43 @@ test('each window runs at most once per day and resets on the next day', async (
     assert.equal(out.window, 'noon')
     await world.service.waitForIdle()
     assert.equal(world.dutyCalls.length, 3)
+  })
+})
+
+test('night window runs only once across local midnight and a later night window can still run', async () => {
+  // 本地 2026-11-10 00:00（周二凌晨）；选本地零点前后仍在同一个北京夜间窗口内的两个时刻。
+  const localMidnight = new Date(2026, 10, 10, 0, 0, 0).getTime()
+  const t1 = localMidnight - 30 * 60_000
+  const t2 = localMidnight + 5 * 60_000
+  if (!inWindow(new Date(t1), WINDOWS.night) || !inWindow(new Date(t2), WINDOWS.night)) {
+    // 少数本地时区里本地零点不在北京夜间窗口内（该时区不存在跨零点双跑问题）
+    return
+  }
+  await withWorld({ now: new Date(t1).toISOString() }, async (world) => {
+    let out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'night')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 1)
+    const key = `${dayKey(new Date(t1))}:night`
+    assert.equal(world.stateStore.readState().automation.windows[key], true)
+
+    world.time.set(new Date(t2).toISOString()) // 跨过本地零点，但仍在同一个 18:00–09:00 北京窗口
+    assert.notEqual(dayKey(new Date(t1)), dayKey(new Date(t2)))
+    out = await world.service.tick()
+    assert.equal(out.action, 'skipped')
+    assert.equal(out.reason, 'already_ran_window')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 1)
+
+    // 下一个夜间窗口（次日 18:00 起步的那个）仍可再跑一次
+    const nextNight = t2 + 24 * 60 * 60_000
+    world.time.set(new Date(nextNight).toISOString())
+    out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'night')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 2)
   })
 })
 
@@ -925,6 +963,233 @@ test('stop aborts an active DM reply, cancels its task and restart never resends
   }
 })
 
+test('stop during an in-flight DM fetch awaits the poll and never persists seen/quota or replies', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK, serviceOptions: { stopTimeoutMs: 500 } }, async (world) => {
+    let fetchStarted = false
+    let fetchFinished = false
+    let fetchSignal = null
+    world.dmState.fetchImpl = async (uid, size, signal) => {
+      fetchSignal = signal || null
+      fetchStarted = true
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      fetchFinished = true
+      return [{ key: 'm1', ts: 1, fromMe: false, text: 'SLOW_PRIVATE_TEXT' }]
+    }
+    setDmWorld(world, { sessions: [{ uid: 1001, unread: 1 }], messages: {} })
+    const tickPromise = world.service.tick()
+    assert.equal(await waitFor(() => fetchStarted), true)
+    await world.service.stop({ reason: 'shutdown' })
+    assert.equal(fetchFinished, true, 'stop must wait for the in-flight poll/fetch to finish')
+    assert.ok(fetchSignal)
+    assert.equal(fetchSignal.aborted, true)
+    await tickPromise
+    assert.equal(world.dmCalls.length, 0)
+    const state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+    assert.equal(world.taskList().filter((t) => t.kind === 'dm_reply').length, 0)
+    assert.equal(JSON.stringify(state).includes('SLOW_PRIVATE_TEXT'), false)
+    assert.equal(JSON.stringify(world.service.getStatus()).includes('SLOW_PRIVATE_TEXT'), false)
+  })
+})
+
+test('stop during listSessions skips fetching messages and leaves DM state untouched', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK, serviceOptions: { stopTimeoutMs: 500 } }, async (world) => {
+    let listStarted = false
+    let listFinished = false
+    world.dmState.listImpl = async () => {
+      listStarted = true
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      listFinished = true
+      return [{ uid: 1001, unread: 1 }]
+    }
+    setDmWorld(world, { sessions: [], messages: { 1001: [{ key: 'm1', ts: 1, fromMe: false, text: 'LIST_SECRET' }] } })
+    const tickPromise = world.service.tick()
+    assert.equal(await waitFor(() => listStarted), true)
+    await world.service.stop({ reason: 'shutdown' })
+    assert.equal(listFinished, true)
+    await tickPromise
+    assert.equal(world.dmState.fetchCalls.length, 0)
+    assert.equal(world.dmCalls.length, 0)
+    const state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+  })
+})
+
+test('stop awaits and aborts a DM poll started by the DM timer', async () => {
+  await withWorld({
+    now: MONDAY_OFFPEAK,
+    cfg: { peakValley: false, dmWatch: true, dmWatchMinutes: 5, dmMode: 'only', dmOwnerUid: 1001 },
+    serviceOptions: { stopTimeoutMs: 500 },
+  }, async (world) => {
+    let fetchStarted = false
+    let fetchFinished = false
+    world.dmState.fetchImpl = async () => {
+      fetchStarted = true
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      fetchFinished = true
+      return [{ key: 't1', ts: 1, fromMe: false, text: 'TIMER_SECRET' }]
+    }
+    world.dmState.sessions = [{ uid: 1001, unread: 1 }]
+    await world.service.start()
+    const dmTimer = [...world.timers.intervals.values()].find((handle) => handle.ms === 5 * 60_000)
+    assert.ok(dmTimer)
+    const timerPromise = dmTimer.fn()
+    assert.equal(await waitFor(() => fetchStarted), true)
+    await world.service.stop({ reason: 'shutdown' })
+    assert.equal(fetchFinished, true)
+    await timerPromise
+    assert.equal(world.dmCalls.length, 0)
+    const state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+    assert.equal(JSON.stringify(state).includes('TIMER_SECRET'), false)
+  })
+})
+
+test('skipped DM reply rolls back the seen marker and quota reservation', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK }, async (world) => {
+    world.dutyAgent.runDmReply = async (input) => {
+      world.dmCalls.push(input)
+      return { state: 'skipped', reason: 'owner_unconfigured', replySent: false }
+    }
+    setDmWorld(world, {
+      cfgPatch: { dmOwnerUid: 0, dmUid: 0, dmReplyPerDay: 5 },
+      sessions: [{ uid: 1001, unread: 1 }],
+      messages: { 1001: [{ key: 'm1', ts: 1, fromMe: false, text: 'OWNER_TEXT' }] },
+    })
+    let out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    let state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+    const task = world.taskList().find((t) => t.kind === 'dm_reply')
+    assert.equal(task.state, 'cancelled')
+    assert.equal(task.error.code, 'owner_unconfigured')
+    assert.equal(world.service.getStatus().lastDmTask.sent, false)
+
+    // 没有真正发出 ⇒ 不是「永久已见」：下一跳仍会再尝试
+    out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    assert.equal(world.dmCalls.length, 2)
+    state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+
+    // failed（例如 missing_send）同样回滚，不消耗额度、不标已见
+    world.dutyAgent.runDmReply = async (input) => {
+      world.dmCalls.push(input)
+      return { state: 'failed', error: { code: 'missing_send', message: 'not sent' }, replySent: false }
+    }
+    out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+    const failedTask = world.taskList().find((t) => t.kind === 'dm_reply')
+    assert.equal(failedTask.state, 'failed')
+    assert.equal(failedTask.error.code, 'missing_send')
+  })
+})
+
+test('skipped DM reply restores the previous seen key and keeps earlier sent quota intact', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK }, async (world) => {
+    setDmWorld(world, {
+      cfgPatch: { dmOwnerUid: 1001, dmUid: 0, dmReplyPerDay: 5 },
+      sessions: [{ uid: 1001, unread: 1 }],
+      messages: { 1001: [{ key: 'm1', ts: 1, fromMe: false, text: 'first' }] },
+    })
+    let out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    let state = world.stateStore.readState()
+    assert.equal(state.dm.seen['1001'], 'm1')
+    assert.equal(state.dm.quota.n, 1)
+
+    world.dmState.messages = { 1001: [{ key: 'm2', ts: 2, fromMe: false, text: 'second' }] }
+    world.dutyAgent.runDmReply = async (input) => {
+      world.dmCalls.push(input)
+      return { state: 'skipped', reason: 'dm_disabled', replySent: false }
+    }
+    out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    state = world.stateStore.readState()
+    assert.equal(state.dm.seen['1001'], 'm1')
+    assert.equal(state.dm.quota.n, 1)
+  })
+})
+
+test('DM reply reported as sent is not rolled back even if its task ends cancelled', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK }, async (world) => {
+    world.dutyAgent.runDmReply = async (input) => {
+      world.dmCalls.push(input)
+      return { state: 'cancelled', replySent: true, error: { code: 'cancelled', message: 'cancelled' }, taskId: input.taskId }
+    }
+    setDmWorld(world, {
+      cfgPatch: { dmOwnerUid: 1001, dmUid: 0, dmReplyPerDay: 5 },
+      sessions: [{ uid: 1001, unread: 1 }],
+      messages: { 1001: [{ key: 'm1', ts: 1, fromMe: false, text: 'already sent' }] },
+    })
+    const out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    const state = world.stateStore.readState()
+    assert.equal(state.dm.seen['1001'], 'm1')
+    assert.equal(state.dm.quota.n, 1)
+    const task = world.taskList().find((t) => t.kind === 'dm_reply')
+    assert.equal(task.state, 'cancelled')
+    assert.equal(world.service.getStatus().lastDmTask.sent, true)
+  })
+})
+
+test('real duty agent owner_unconfigured skip does not mark the message permanently seen or consume quota', async () => {
+  const world = makeWorld({ now: MONDAY_OFFPEAK })
+  try {
+    const agentRuns = []
+    const realDuty = createDutyAgent({
+      agentCore: {
+        async run(input) {
+          agentRuns.push(input)
+          return { state: 'completed', summary: 'done', error: null, usage: null }
+        },
+      },
+      bilibiliCore: { async call() { return {} } },
+      stateStore: world.stateStore,
+      configStore: world.configStore,
+      taskStore: world.taskStore,
+      appHome: world.appHome,
+      clock: world.clock,
+    })
+    const rebuilt = world.buildService({ dutyAgent: realDuty })
+    world.service = rebuilt.service
+    world.timers = rebuilt.timers
+    setDmWorld(world, {
+      cfgPatch: { dmOwnerUid: 0, dmUid: 0, dmReplyPerDay: 5 },
+      sessions: [{ uid: 1001, unread: 1 }],
+      messages: { 1001: [{ key: 'm1', ts: 1, fromMe: false, text: 'OWNER_TEXT' }] },
+    })
+    const out = await world.service.tick()
+    assert.equal(out.dm.replied, 1)
+    await world.service.waitForIdle()
+    const state = world.stateStore.readState()
+    assert.equal(state.dm?.seen?.['1001'], undefined)
+    assert.equal(state.dm?.quota?.n ?? 0, 0)
+    assert.equal(agentRuns.length, 0)
+    const task = world.taskList().find((t) => t.kind === 'dm_reply')
+    assert.equal(task.state, 'cancelled')
+    assert.equal(task.error.code, 'owner_unconfigured')
+    assert.equal(world.service.getStatus().lastDmTask.sent, false)
+  } finally {
+    await world.service.stop({ reason: 'cleanup' })
+    world.cleanup()
+  }
+})
+
 // ───────────────────────── 延迟任务（复核 / ASR） ─────────────────────────
 
 test('completed duty round persists a comment_verify delayed job as a task record and runs it when due', async () => {
@@ -967,6 +1232,19 @@ test('completed duty round persists a comment_verify delayed job as a task recor
     const done = world.taskStore.get(verifyTask.task_id)
     assert.equal(done.state, 'completed')
     assert.equal(done.result.summary, '复核完成')
+  })
+})
+
+test('default comment verify without a credential is cancelled as skipped, not completed', async () => {
+  await withWorld({ now: MONDAY_OFFPEAK, cfg: { peakValley: false } }, async (world) => {
+    const job = world.service.scheduleCommentVerify({ dueAt: world.time.ms })
+    const out = await world.service.tick()
+    assert.equal(out.jobs.ran, 0)
+    const task = world.taskStore.get(job.task_id)
+    assert.equal(task.state, 'cancelled')
+    assert.equal(task.error.code, 'no_credential')
+    assert.equal(world.service.getStatus().lastJob.action, 'cancelled')
+    assert.equal(world.service.getStatus().lastJob.reason, 'no_credential')
   })
 })
 
