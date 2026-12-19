@@ -14,6 +14,7 @@
  * 退出码：正常结束 0；配置/连接/传输错误 1（错误写到 stderr，绝不输出令牌）。
  * ============================================================================
  */
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveAppHome } from '../lib/app-home.mjs'
@@ -69,11 +70,26 @@ export async function main({ env = process.env, stderr = process.stderr, runBrid
   }
 }
 
+// Node resolves the main module's import.meta.url to its realpath, while process.argv[1]
+// preserves symlink paths (pnpm node_modules links, PATH wrappers). Canonicalize both
+// sides before comparing so the wrapper still runs when invoked through a symlink.
+function canonicalPath(value) {
+  try {
+    return realpathSync.native(value)
+  } catch {
+    try {
+      return realpathSync(value)
+    } catch {
+      return path.resolve(value)
+    }
+  }
+}
+
 function isMainModule() {
   const entry = process.argv[1]
   if (!entry) return false
   try {
-    return path.resolve(entry) === fileURLToPath(import.meta.url)
+    return canonicalPath(entry) === canonicalPath(fileURLToPath(import.meta.url))
   } catch {
     return false
   }

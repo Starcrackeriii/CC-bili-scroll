@@ -1,7 +1,7 @@
 // node --test test/mcp-stdio-bridge.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,10 +10,11 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { loadOrCreateLocalToken } from '../lib/local-auth.mjs'
 import { DEFAULT_DAEMON_ENDPOINT, createMcpServer, startMcpHttpServer } from '../lib/mcp-server.mjs'
-import { runStdioBridge } from '../lib/mcp-stdio-bridge.mjs'
+import { DEFAULT_BRIDGE_REQUEST_TIMEOUT_MS, runStdioBridge } from '../lib/mcp-stdio-bridge.mjs'
 import { main, resolveStdioBridgeConfig } from '../server/stdio-bridge.mjs'
 
 const BRIDGE_SCRIPT = fileURLToPath(new URL('../server/stdio-bridge.mjs', import.meta.url))
@@ -95,8 +96,8 @@ async function closedLoopbackPort() {
   return port
 }
 
-function makeHome(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'bili-bridge-test-'))
+function makeHome(t, prefix = 'bili-bridge-test-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -114,6 +115,15 @@ async function settle(promise, ms = 3000) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+async function waitFor(predicate, ms = 2000) {
+  const deadline = Date.now() + ms
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.ok(predicate(), 'condition was not met before timeout')
 }
 
 function inProcessStdio() {
@@ -205,6 +215,45 @@ function makeFakeClient(events) {
   }
 }
 
+function makeControlledClient({ onCall } = {}) {
+  const client = {
+    onclose: undefined,
+    onerror: undefined,
+    lastListOptions: undefined,
+    lastCall: undefined,
+    async connect(transport) {
+      this.transport = transport
+      await transport.start?.()
+    },
+    getServerVersion() {
+      return { name: 'controlled-daemon', version: '1.0.0' }
+    },
+    async listTools(_params, options) {
+      client.lastListOptions = options
+      return {
+        tools: [{
+          name: 'echo',
+          description: 'Echo',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        }],
+      }
+    },
+    async callTool(params, resultSchema, options) {
+      client.lastCall = { params, resultSchema, options }
+      if (onCall) return await onCall(params, options)
+      return {
+        content: [{ type: 'text', text: '{"ok":true}' }],
+        structuredContent: { ok: true },
+        isError: false,
+      }
+    },
+    async close() {
+      await this.transport?.close?.()
+    },
+  }
+  return client
+}
+
 function makeFakeStdioTransport(events) {
   let resolveStarted
   const started = new Promise((resolve) => { resolveStarted = resolve })
@@ -290,6 +339,218 @@ test('stdio bridge forwards tool list, calls, structured errors, and image conte
   assert.equal(response.status, 200)
   const payload = await response.json()
   assert.deepEqual(payload.result.tools.map((tool) => tool.name), ['echo', 'fail_tool', 'picture'])
+})
+
+test('bridge applies configured upstream timeout and forwards progress notifications', async () => {
+  let resolveProgress
+  const progressReceived = new Promise((resolve) => { resolveProgress = resolve })
+  const client = makeControlledClient({
+    onCall: async (_params, options) => {
+      if (typeof options?.onprogress === 'function') options.onprogress({ progress: 1, total: 3 })
+      return { content: [{ type: 'text', text: '{"ok":true}' }], structuredContent: { ok: true }, isError: false }
+    },
+  })
+  const upstream = makeFakeUpstreamTransport([])
+  const { serverTransport, parentTransport } = inProcessStdio()
+  const bridgePromise = runStdioBridge({
+    endpoint: 'http://127.0.0.1:39999/mcp',
+    token: TOKEN,
+    clientTransportFactory: () => upstream,
+    clientFactory: () => client,
+    stdioTransportFactory: () => serverTransport,
+    requestTimeoutMs: 123456,
+  })
+  const parent = new Client({ name: 'progress-parent', version: '0.0.0' })
+  try {
+    await parent.connect(parentTransport)
+    await parent.listTools()
+    assert.equal(client.lastListOptions.timeout, 123456)
+    assert.equal(client.lastListOptions.resetTimeoutOnProgress, undefined)
+
+    const result = await parent.callTool(
+      { name: 'echo', arguments: {} },
+      undefined,
+      { onprogress: (progress) => resolveProgress(progress) },
+    )
+    assert.equal(result.isError, false)
+    assert.equal(client.lastCall.options.timeout, 123456)
+    assert.equal(client.lastCall.options.resetTimeoutOnProgress, true)
+    assert.equal(typeof client.lastCall.options.onprogress, 'function')
+
+    const progress = await Promise.race([
+      progressReceived,
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('progress notification was not forwarded')), 1000)
+        timer.unref?.()
+      }),
+    ])
+    assert.equal(progress.progress, 1)
+    assert.equal(progress.total, 3)
+  } finally {
+    await parent.close()
+  }
+  await settle(bridgePromise)
+})
+
+test('bridge default upstream timeout exceeds the SDK 60s limit and validates requestTimeoutMs', async () => {
+  assert.ok(DEFAULT_BRIDGE_REQUEST_TIMEOUT_MS > 60000)
+  assert.equal(DEFAULT_BRIDGE_REQUEST_TIMEOUT_MS, 2_147_483_647)
+
+  const client = makeControlledClient()
+  const upstream = makeFakeUpstreamTransport([])
+  const { serverTransport, parentTransport } = inProcessStdio()
+  const bridgePromise = runStdioBridge({
+    endpoint: 'http://127.0.0.1:39999/mcp',
+    token: TOKEN,
+    clientTransportFactory: () => upstream,
+    clientFactory: () => client,
+    stdioTransportFactory: () => serverTransport,
+  })
+  const parent = new Client({ name: 'default-timeout-parent', version: '0.0.0' })
+  try {
+    await parent.connect(parentTransport)
+    await parent.listTools()
+    assert.equal(client.lastListOptions.timeout, DEFAULT_BRIDGE_REQUEST_TIMEOUT_MS)
+  } finally {
+    await parent.close()
+  }
+  await settle(bridgePromise)
+
+  for (const bad of [-5, Number.NaN, '60000']) {
+    await assert.rejects(
+      () => runStdioBridge({
+        endpoint: 'http://127.0.0.1:39999/mcp',
+        token: TOKEN,
+        requestTimeoutMs: bad,
+      }),
+      /requestTimeoutMs/i,
+    )
+  }
+})
+
+test('parent cancellation aborts the upstream tool call and keeps the bridge alive', async () => {
+  let resolveStarted
+  const started = new Promise((resolve) => { resolveStarted = resolve })
+  let callCount = 0
+  let upstreamSignal
+  const client = makeControlledClient({
+    onCall: (_params, options) => {
+      callCount++
+      if (callCount > 1) {
+        return Promise.resolve({
+          content: [{ type: 'text', text: '{"ok":true}' }],
+          structuredContent: { ok: true },
+          isError: false,
+        })
+      }
+      upstreamSignal = options?.signal
+      resolveStarted(options)
+      return new Promise((_resolve, reject) => {
+        if (!options?.signal) {
+          reject(new Error('missing upstream signal'))
+          return
+        }
+        if (options.signal.aborted) {
+          reject(new Error('already aborted'))
+          return
+        }
+        options.signal.addEventListener('abort', () => reject(new Error('upstream aborted')), { once: true })
+      })
+    },
+  })
+  const upstream = makeFakeUpstreamTransport([])
+  const { serverTransport, parentTransport } = inProcessStdio()
+  const bridgePromise = runStdioBridge({
+    endpoint: 'http://127.0.0.1:39999/mcp',
+    token: TOKEN,
+    clientTransportFactory: () => upstream,
+    clientFactory: () => client,
+    stdioTransportFactory: () => serverTransport,
+    requestTimeoutMs: 500000,
+  })
+  const parent = new Client({ name: 'cancel-parent', version: '0.0.0' })
+  try {
+    await parent.connect(parentTransport)
+    const controller = new AbortController()
+    const pending = parent.callTool({ name: 'echo', arguments: {} }, undefined, { signal: controller.signal })
+    pending.catch(() => {})
+    const options = await started
+    assert.equal(options.timeout, 500000)
+    assert.equal(typeof options.signal, 'object')
+    controller.abort(new Error('parent cancelled'))
+    await assert.rejects(pending)
+    await waitFor(() => upstreamSignal?.aborted === true)
+    assert.equal(upstreamSignal.aborted, true)
+
+    const next = await parent.callTool({ name: 'echo', arguments: {} })
+    assert.equal(next.isError, false)
+    assert.equal(callCount, 2)
+  } finally {
+    await parent.close()
+  }
+  await settle(bridgePromise)
+})
+
+test('configured requestTimeoutMs bounds a slow real upstream call and cancels it', async (t) => {
+  let started = false
+  let aborted = false
+  const slowDefinitions = [{
+    name: 'slow',
+    description: 'Slow tool',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    async handler(_args, context) {
+      started = true
+      return await new Promise((resolve) => {
+        const finish = () => {
+          aborted = true
+          resolve({
+            content: [{ type: 'text', text: 'aborted' }],
+            structuredContent: { ok: false },
+            isError: true,
+          })
+        }
+        if (context.signal?.aborted) {
+          finish()
+          return
+        }
+        context.signal?.addEventListener('abort', finish, { once: true })
+      })
+    },
+  }]
+  const upstreamServer = createMcpServer({
+    toolDefinitions: slowDefinitions,
+    context: ({ extra }) => ({ signal: extra?.signal }),
+  })
+  const [upstreamClientTransport, upstreamServerTransport] = InMemoryTransport.createLinkedPair()
+  await upstreamServer.connect(upstreamServerTransport)
+  t.after(async () => {
+    try { await upstreamServer.close() } catch { /* ignore */ }
+  })
+
+  const { serverTransport, parentTransport } = inProcessStdio()
+  const bridgePromise = runStdioBridge({
+    endpoint: 'http://127.0.0.1:39999/mcp',
+    token: TOKEN,
+    clientTransportFactory: () => upstreamClientTransport,
+    stdioTransportFactory: () => serverTransport,
+    requestTimeoutMs: 60,
+  })
+  const parent = new Client({ name: 'timeout-parent', version: '0.0.0' })
+  try {
+    await parent.connect(parentTransport)
+    const startedAt = Date.now()
+    await assert.rejects(
+      () => parent.callTool({ name: 'slow', arguments: {} }),
+      (error) => /timed out|timeout|failed/i.test(error.message),
+    )
+    assert.ok(Date.now() - startedAt < 2000)
+    await waitFor(() => started)
+    await waitFor(() => aborted)
+    assert.equal(aborted, true)
+  } finally {
+    await parent.close()
+  }
+  await settle(bridgePromise)
 })
 
 test('bridge cleans up both transports when the parent stdio client disconnects', async () => {
@@ -533,6 +794,57 @@ test('spawned stdio bridge exits non-zero with a clear error when the daemon is 
     })
   })
 
+  assert.equal(code, 1)
+  assert.equal(stdout.trim(), '')
+  assert.match(stderr, /daemon/i)
+  assert.equal(stderr.includes(token), false)
+})
+
+test('spawned stdio bridge runs when invoked through a symlinked directory', async (t) => {
+  const home = makeHome(t)
+  const token = loadOrCreateLocalToken({ appHome: home })
+  const linkRoot = makeHome(t, 'bili-bridge-link-')
+  const realServerDir = fileURLToPath(new URL('../server', import.meta.url))
+  const linkedServerDir = join(linkRoot, 'server')
+  try {
+    symlinkSync(realServerDir, linkedServerDir, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error?.code)) {
+      t.skip(`directory symlink unavailable: ${error.code}`)
+      return
+    }
+    throw error
+  }
+  const linkedScript = join(linkedServerDir, 'stdio-bridge.mjs')
+  const port = await closedLoopbackPort()
+  const env = { ...process.env, BILI_DAEMON_URL: `http://127.0.0.1:${port}/mcp`, BILI_DUTY_HOME: home }
+  delete env.BILI_DAEMON_TOKEN
+
+  const child = spawn(process.execPath, [linkedScript], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+  child.stdout.on('data', (chunk) => { stdout += chunk })
+  child.stderr.on('data', (chunk) => { stderr += chunk })
+
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error('symlinked bridge process did not exit'))
+    }, 5000)
+    timer.unref?.()
+    child.on('error', reject)
+    child.on('close', (exitCode) => {
+      clearTimeout(timer)
+      resolve(exitCode)
+    })
+  })
+
+  // Without canonicalizing argv[1] and import.meta.url the wrapper silently exits 0.
   assert.equal(code, 1)
   assert.equal(stdout.trim(), '')
   assert.match(stderr, /daemon/i)
