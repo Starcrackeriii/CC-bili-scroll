@@ -443,17 +443,78 @@ async def bili_search(keyword: str, num: int = 10, order: str = "totalrank", pag
 
 # ========== Tool 2: 获取评论 ==========
 
+def _map_bili_reply(r: dict) -> dict:
+    """把 B 站评论对象压成稳定 JSON 形态；保留 rpid / invisible / time 供复核用。"""
+    member = r.get("member") or {}
+    content = r.get("content") or {}
+    c = {
+        "rpid": r.get("rpid", 0),
+        "root": r.get("root", 0),
+        "parent": r.get("parent", 0),
+        "user": member.get("uname", ""),
+        "content": content.get("message", ""),
+        "like": r.get("like", 0),
+        "invisible": bool(r.get("invisible", False)),
+        "reply_count": r.get("rcount", 0),
+        "time": r.get("ctime", 0),
+    }
+    # 子评论：⭐ 必须带上 rpid / root / parent / invisible —— 评论复核要靠 rpid 找楼中楼，
+    #    以前只给 user/content/like，复核永远匹配不到。
+    sub_replies = []
+    for sub in (r.get("replies") or [])[:2]:
+        sub_member = sub.get("member") or {}
+        sub_content = sub.get("content") or {}
+        sub_replies.append({
+            "rpid": sub.get("rpid", 0),
+            "root": sub.get("root", 0),
+            "parent": sub.get("parent", 0),
+            "user": sub_member.get("uname", ""),
+            "content": sub_content.get("message", ""),
+            "like": sub.get("like", 0),
+            "invisible": bool(sub.get("invisible", False)),
+            "time": sub.get("ctime", 0),
+        })
+    if sub_replies:
+        c["top_replies"] = sub_replies
+    return c
+
+
+async def _bili_reply_http(url: str, cred) -> dict:
+    """按 B 站网页评论接口取 JSON（时间序 / 楼中楼复核用；带登录 Cookie）。"""
+    import aiohttp
+    cookie = (
+        f"SESSDATA={getattr(cred, 'sessdata', '')}; "
+        f"bili_jct={getattr(cred, 'bili_jct', '')}; "
+        f"buvid3={getattr(cred, 'buvid3', '')}"
+    )
+    headers = {
+        "User-Agent": _WEB_UA,
+        "Referer": "https://www.bilibili.com/",
+        "Cookie": cookie,
+    }
+    timeout = aiohttp.ClientTimeout(total=_HTTP_TIMEOUT)
+    async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with s.get(url, headers=headers) as resp:
+            text = await resp.text()
+            try:
+                return json.loads(text)
+            except Exception:
+                return {"code": -999, "message": "not json"}
+
+
 @tool()
-async def bili_comments(bvid: str, num: int = 30) -> str:
+async def bili_comments(bvid: str, num: int = 30, order: str = "like", root: int = 0) -> str:
     """
-    获取B站视频的热门评论
+    获取B站视频的评论
 
     Args:
         bvid: 视频BV号，如"BV1uNk1YxEJQ"
         num: 获取评论数量，默认30
-    
+        order: "like"=热门（默认） / "time"=按时间最新（评论复核用）
+        root: >0 时取该根评论下的楼中楼（评论复核用）
+
     Returns:
-        JSON格式的评论列表，包含用户名、评论内容、点赞数、回复数
+        JSON格式的评论列表，包含 rpid、invisible、用户名、评论内容、点赞数、回复数
     """
     await _throttle()
     cred = get_cred()
@@ -461,54 +522,75 @@ async def bili_comments(bvid: str, num: int = 30) -> str:
     info = await v.get_info()
     aid = info["aid"]
 
+    order_key = "time" if str(order or "like").strip().lower() in ("time", "ctime", "new") else "like"
+    try:
+        root_id = max(0, int(root or 0))
+    except Exception:
+        root_id = 0
+
     comments = []
     page = 1
     fetch_error = None
-    while len(comments) < num:
+    if root_id > 0:
+        # 楼中楼：与旧 lib/verify.mjs 同一接口（bilibili_api 没有直接封装）
+        ps = max(1, min(int(num or 20), 20))
         try:
-            resp = await comment.get_comments(
-                oid=aid,
-                type_=comment.CommentResourceType.VIDEO,
-                page_index=page,
-                order=comment.OrderType.LIKE,
-                credential=cred,
+            j = await _bili_reply_http(
+                f"https://api.bilibili.com/x/v2/reply/reply?type=1&oid={aid}&root={root_id}&ps={ps}&pn=1",
+                cred,
             )
-            replies = resp.get("replies") or []
-            if not replies:
+            if j.get("code") != 0:
+                fetch_error = f"code={j.get('code')} {j.get('message', '')}".strip()
+            else:
+                replies = (j.get("data") or {}).get("replies") or []
+                comments = [_map_bili_reply(r) for r in replies[:ps]]
+        except Exception as e:
+            fetch_error = f"{type(e).__name__}: {e}"
+    elif order_key == "time":
+        # 时间序第一页：刚发的评论通常就在这里（旧 verify.mjs 的 /reply/main?mode=2）
+        ps = max(1, min(int(num or 20), 20))
+        try:
+            j = await _bili_reply_http(
+                f"https://api.bilibili.com/x/v2/reply/main?type=1&oid={aid}&mode=2&next=0&ps={ps}",
+                cred,
+            )
+            if j.get("code") != 0:
+                fetch_error = f"code={j.get('code')} {j.get('message', '')}".strip()
+            else:
+                replies = (j.get("data") or {}).get("replies") or []
+                comments = [_map_bili_reply(r) for r in replies[:ps]]
+        except Exception as e:
+            fetch_error = f"{type(e).__name__}: {e}"
+    else:
+        while len(comments) < num:
+            try:
+                resp = await comment.get_comments(
+                    oid=aid,
+                    type_=comment.CommentResourceType.VIDEO,
+                    page_index=page,
+                    order=comment.OrderType.LIKE,
+                    credential=cred,
+                )
+                replies = resp.get("replies") or []
+                if not replies:
+                    break
+
+                for r in replies:
+                    comments.append(_map_bili_reply(r))
+
+                page += 1
+                await asyncio.sleep(0.5)
+            except Exception as e:
+                # ⚠️ 抓取失败（风控 -412 / 网络错）不能吞成「这条视频 0 条评论」：
+                #    调用方必须能分辨「真没评论」和「没抓到」，否则日报静默失真。（2026-10-16 审查修）
+                fetch_error = f"{type(e).__name__}: {e}"
                 break
 
-            for r in replies:
-                member = r.get("member", {})
-                content = r.get("content", {})
-                c = {
-                    "rpid": r.get("rpid", 0),
-                    "user": member.get("uname", ""),
-                    "content": content.get("message", ""),
-                    "like": r.get("like", 0),
-                    "reply_count": r.get("rcount", 0),
-                    "time": r.get("ctime", 0),
-                }
-                # 子评论
-                sub_replies = []
-                for sub in (r.get("replies") or [])[:2]:
-                    sub_replies.append({
-                        "user": sub.get("member", {}).get("uname", ""),
-                        "content": sub.get("content", {}).get("message", ""),
-                        "like": sub.get("like", 0),
-                    })
-                if sub_replies:
-                    c["top_replies"] = sub_replies
-                comments.append(c)
-
-            page += 1
-            await asyncio.sleep(0.5)
-        except Exception as e:
-            # ⚠️ 抓取失败（风控 -412 / 网络错）不能吞成「这条视频 0 条评论」：
-            #    调用方必须能分辨「真没评论」和「没抓到」，否则日报静默失真。（2026-10-16 审查修）
-            fetch_error = f"{type(e).__name__}: {e}"
-            break
-
     out = {"bvid": bvid, "count": len(comments[:num]), "comments": comments[:num]}
+    if order_key == "time":
+        out["order"] = "time"
+    if root_id > 0:
+        out["root"] = root_id
     if fetch_error:
         out["error"] = fetch_error
     return json.dumps(out, ensure_ascii=False)

@@ -194,6 +194,25 @@ test('listWatched：合并报告里的档位与理由，并支持 tier 过滤', 
   assert.equal(f.service.listWatched({ tier: '不值当' }).total, 0)
 })
 
+test('listWatched：同一 BV 出现在多份报告时沿用旧版优先级（窗口内较早的报告覆盖较新）', (t) => {
+  const f = makeFixture(t)
+  const A = bv('a')
+  writeSeenTable(f.appHome, [`| 2026-11-06 | ${A} | 标题A | UP1 | 挑了 |`])
+  f.realStore.appendReport({
+    day: '2026-11-06',
+    text: `### ${A}\n**档位**：值得看\n**为什么值得**：新版理由`,
+  })
+  f.realStore.appendReport({
+    day: '2026-11-05',
+    text: `### ${A}\n**档位**：可以看\n**为什么值得**：旧版理由`,
+  })
+
+  const got = f.service.listWatched({})
+  assert.equal(got.rows.length, 1)
+  assert.equal(got.rows[0].tier, '可以看')
+  assert.equal(got.rows[0].why, '旧版理由')
+})
+
 test('listWatched：state 过滤支持 picked / skipped / commented', (t) => {
   const f = makeFixture(t)
   const A = bv('a')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -55,6 +55,7 @@ function openCommentConfig(overrides = {}) {
     autoComment: true,
     mentionName: '主人',
     dmMode: 'both',
+    replyToComments: true,
     commentPerRound: 10,
     replyPerRound: 10,
     ...overrides,
@@ -106,6 +107,28 @@ test('reply：dmMode=only 硬禁止公开评论，即使 autoComment 和 mention
   assert.equal(res.blocked, true)
   assert.match(res.error, /只私信|dmMode=only/)
   assert.equal(f.calls.length, 0)
+})
+
+test('reply：回复评论（rpid>0）还要 replyToComments=true，force + 显式用户可越过', async (t) => {
+  const f = makeFixture(t, { cfg: openCommentConfig({ replyToComments: false }) })
+  const A = bv('a')
+
+  const comment = await f.actions.reply({ bvid: A, text: '发新评论可以' })
+  assert.equal(comment.ok, true)
+  assert.equal(f.calls.length, 1)
+
+  const blockedReply = await f.actions.reply({ bvid: A, text: '回一句', rpid: 100 })
+  assert.equal(blockedReply.ok, false)
+  assert.equal(blockedReply.blocked, true)
+  assert.equal(blockedReply.reason, 'replies_disabled')
+  assert.equal(f.calls.length, 1)
+
+  const forced = await f.actions.reply({
+    bvid: A, text: '用户当场要求回复', rpid: 100, force: true, principal: 'user',
+  })
+  assert.equal(forced.ok, true)
+  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.calls[1].args, { bvid: A, text: '用户当场要求回复', rpid: 100 })
 })
 
 test('reply：force 只能由显式 user principal 触发', async (t) => {
@@ -226,6 +249,36 @@ test('reply：commentPerRound 限制新评论条数，重复内容去重，跨�
   assert.equal(f.calls.length, 3)
 })
 
+test('reply：传入可信 roundId 时限额按轮作用域计算，跨轮重置但当天仍全局去重', async (t) => {
+  const f = makeFixture(t, { cfg: openCommentConfig({ commentPerRound: 1, replyPerRound: 1 }) })
+  const A = bv('a')
+
+  const r1a = await f.actions.reply({ bvid: A, text: '第一轮一', roundId: 'round-1' })
+  assert.equal(r1a.ok, true)
+  const r1b = await f.actions.reply({ bvid: A, text: '第一轮二', roundId: 'round-1' })
+  assert.equal(r1b.ok, false)
+  assert.equal(r1b.reason, 'limit_reached')
+  assert.equal(f.calls.length, 1)
+
+  const r2a = await f.actions.reply({ bvid: A, text: '第二轮一', roundId: 'round-2' })
+  assert.equal(r2a.ok, true)
+  assert.equal(f.calls.length, 2)
+
+  const r2dup = await f.actions.reply({ bvid: A, text: '第一轮一', roundId: 'round-2' })
+  assert.equal(r2dup.ok, false)
+  assert.equal(r2dup.reason, 'duplicate')
+  assert.equal(f.calls.length, 2)
+
+  const r2reply = await f.actions.reply({ bvid: A, text: '第二轮回一楼', rpid: 77, taskId: 'round-2' })
+  assert.equal(r2reply.ok, true)
+  assert.equal(f.calls.length, 3)
+
+  const badRound = await f.actions.reply({ bvid: A, text: '坏轮次', roundId: '../etc/passwd' })
+  assert.equal(badRound.ok, false)
+  assert.equal(badRound.reason, 'invalid_input')
+  assert.equal(f.calls.length, 3)
+})
+
 test('reply：commentPerRound=0 时完全禁止新评论', async (t) => {
   const f = makeFixture(t, { cfg: openCommentConfig({ commentPerRound: 0 }) })
   const res = await f.actions.reply({ bvid: bv('a'), text: 'hi' })
@@ -297,6 +350,19 @@ test('reply：错误信息脱敏，不泄露凭证类字符串', async (t) => {
 })
 
 // ───────────────────────── favoriteToday ─────────────────────────
+
+test('favoriteToday / verifyComments：非对象参数返回失败而不是抛错', async (t) => {
+  const f = makeFixture(t)
+  for (const bad of [null, [], 'x', 1]) {
+    const fav = await f.actions.favoriteToday(bad)
+    assert.equal(fav.ok, false)
+    assert.match(fav.error, /expects an object/)
+    const ver = await f.actions.verifyComments(bad)
+    assert.equal(ver.ok, false)
+    assert.match(ver.error, /expects an object/)
+  }
+  assert.equal(f.calls.length, 0)
+})
 
 test('favoriteToday：未配置收藏夹时失败关闭，不调用任何 B站工具', async (t) => {
   const f = makeFixture(t, { cfg: { favFolderId: 0 } })
@@ -445,7 +511,7 @@ test('verifyComments：没查到评论可见性时如实报告未知，不声称
   assert.match(res.text, /没查到/)
   assert.equal(f.calls.length, 1)
   assert.equal(f.calls[0].name, 'bili_comments')
-  assert.deepEqual(f.calls[0].args, { bvid: A, num: 100 })
+  assert.deepEqual(f.calls[0].args, { bvid: A, num: 100, order: 'time' })
 })
 
 test('verifyComments：API 报错或返回畸形结果时可见性未知且失败关闭', async (t) => {
@@ -498,12 +564,25 @@ test('verifyComments：在评论列表中确实找到 rpid 时才标为公开可
   assert.equal(f.calls.length, 1, '最近已确认可见的记录不应重复查')
 })
 
-test('verifyComments：接口标了 invisible 时不能算公开可见', async (t) => {
+test('verifyComments：真实 vendor payload 里 invisible=true 时必须报不公开（不能死代码）', async (t) => {
   const A = bv('a')
   const f = makeFixture(t, {
     handlers: {
       bili_comments: () => ({
-        comments: [{ rpid: 317831597441, invisible: true }],
+        bvid: A,
+        count: 1,
+        order: 'time',
+        comments: [{
+          rpid: 317831597441,
+          root: 0,
+          parent: 0,
+          user: 'someone',
+          content: '正文',
+          like: 2,
+          invisible: true,
+          reply_count: 0,
+          time: 1794000000,
+        }],
       }),
     },
   })
@@ -513,6 +592,7 @@ test('verifyComments：接口标了 invisible 时不能算公开可见', async (
   assert.notEqual(res.checked[0].visible, true)
   assert.equal(res.verified, 0)
   assert.match(res.checked[0].note, /invisible/)
+  assert.equal(f.calls[0].args.order, 'time')
 })
 
 test('verifyComments：没有评论记录时明确说明，不调用 API', async (t) => {
@@ -535,4 +615,113 @@ test('verifyComments：兼容非表格的评论记录行（parseSeen 语义）',
   assert.equal(res.checked.length, 1)
   assert.equal(res.checked[0].rpid, 123456789)
   assert.equal(res.checked[0].visible, true)
+})
+
+test('verifyComments：楼中楼按 root 调时间序接口，并从 top_replies 的 rpid 匹配子回复', async (t) => {
+  const A = bv('a')
+  const f = makeFixture(t, {
+    handlers: {
+      bili_comments: (args) => {
+        assert.deepEqual(args, { bvid: A, num: 20, order: 'time', root: 444444444 })
+        return {
+          bvid: A,
+          count: 1,
+          order: 'time',
+          root: 444444444,
+          comments: [{
+            rpid: 444444444,
+            root: 0,
+            parent: 0,
+            user: 'root-user',
+            content: 'root',
+            like: 2,
+            invisible: false,
+            reply_count: 1,
+            time: 1794000000,
+            top_replies: [{
+              rpid: 555555555,
+              root: 444444444,
+              parent: 444444444,
+              user: 'me',
+              content: 'sub reply',
+              like: 3,
+              invisible: false,
+              time: 1794000100,
+            }],
+          }],
+        }
+      },
+    },
+  })
+  writeCommentSeen(f.appHome, [`| ${A} | 555555555 | 444444444 | 2026-11-07 | 楼中楼 |`])
+  const res = await f.actions.verifyComments({ trigger: 'manual' })
+  assert.equal(f.calls.length, 1)
+  assert.equal(res.checked.length, 1)
+  assert.equal(res.checked[0].rpid, 555555555)
+  assert.equal(res.checked[0].visible, true)
+  assert.equal(res.checked[0].likes, 3)
+  assert.equal(res.verified, 1)
+})
+
+test('verifyComments：只按 rpid 匹配，不把评论对象里的 id 数字当成 rpid', async (t) => {
+  const A = bv('a')
+  const f = makeFixture(t, {
+    handlers: {
+      bili_comments: () => ({
+        bvid: A,
+        order: 'time',
+        comments: [{ id: 317831597441, rpid: 999, invisible: false, like: 1 }],
+      }),
+    },
+  })
+  writeCommentSeen(f.appHome, [`| ${A} | 317831597441 | 0 | 2026-11-07 | 正文 |`])
+  const res = await f.actions.verifyComments({ trigger: 'manual' })
+  assert.equal(res.checked[0].visible, null)
+  assert.equal(res.ok, false)
+})
+
+test('verifyComments：只读消费已迁移的旧 verify-state.json（7 天内确认可见的跳过）', async (t) => {
+  const A = bv('a')
+  const f = makeFixture(t, {
+    handlers: {
+      bili_comments: () => { throw new Error('不应重复查询旧 verify-state 已确认的记录') },
+    },
+  })
+  const legacy = JSON.stringify({
+    317831597441: { visible: true, at: TODAY.getTime(), how: '顶层·最新一页', bv: A, likes: 5 },
+  }, null, 2)
+  writeFileSync(join(f.appHome, 'verify-state.json'), legacy, 'utf8')
+  writeCommentSeen(f.appHome, [`| ${A} | 317831597441 | 0 | 2026-11-07 | 正文 |`])
+
+  const res = await f.actions.verifyComments({ trigger: 'manual' })
+  assert.equal(res.ok, true)
+  assert.equal(res.checked.length, 0)
+  assert.equal(res.skipped, 1)
+  assert.equal(f.calls.length, 0)
+  assert.equal(readFileSync(join(f.appHome, 'verify-state.json'), 'utf8'), legacy, '旧文件应保持只读不变')
+})
+
+test('verifyComments：commentVerify 账本会剪枝到最近 200 条', async (t) => {
+  const A = bv('a')
+  const f = makeFixture(t, {
+    handlers: {
+      bili_comments: () => ({
+        bvid: A,
+        order: 'time',
+        comments: [{ rpid: 317831597441, invisible: false, like: 1 }],
+      }),
+    },
+  })
+  const seeded = {}
+  for (let i = 0; i < 205; i++) {
+    seeded[String(100000000 + i)] = { visible: true, at: 0, how: 'old', bv: A, likes: null }
+  }
+  f.realStore.patchState({ commentVerify: seeded })
+  writeCommentSeen(f.appHome, [`| ${A} | 317831597441 | 0 | 2026-11-07 | 正文 |`])
+
+  const res = await f.actions.verifyComments({ trigger: 'manual' })
+  assert.equal(res.checked[0].visible, true)
+  const stored = f.realStore.readState().commentVerify
+  assert.ok(Object.keys(stored).length <= 200)
+  assert.ok(stored['317831597441'])
 })
