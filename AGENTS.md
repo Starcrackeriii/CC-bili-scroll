@@ -1,57 +1,162 @@
-# 给 AI 助手看的（本仓库 = 一个 DSH 插件）
+# 给 AI 助手看的（本仓库 = 独立 MCP 服务与 CLI）
 
-`dsh-bili-scroll`（中文名「**刷B站**」）：每天替用户刷一轮 B 站 —— 搜、**读字幕原文**判断、写一份日报，特别值得的会发一条评论 **@ 用户**。
+`dsh-bili-scroll`（中文名「**刷B站**」）不再是 DSH 插件。它是独立产品：
 
-## 帮用户安装时，按这个顺序
+- **常驻 daemon**（`dsh-bili-scroll daemon`）拥有调度器、私信监听、内置 Agent Core、状态/任务存储，
+  并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌）。
+- **stdio 桥接**（`dsh-bili-scroll mcp-stdio` / `server/stdio-bridge.mjs`）只把 stdio MCP 客户端
+  转发到已运行的 daemon，**不启动调度器**，也不持有任何业务实现。
+- **Codex / DSH / Claude Code 都只是 MCP 客户端**：通过同一个 stdio 桥接接入（见 `docs/mcp-clients.md`）。
+  不再有 DSH 设置页、DSH 会话 tab、跟随 DSH 当前模型等 UI/宿主功能。
+- 每天替用户刷一轮 B 站：搜、读字幕原文判断、写日报，值得的按配置发评论 **@ 用户**（默认关闭），
+  并可选监听/回复账号主人的私信（只响应主人 UID，陌生人不回）。
 
-1. **前提**：机器上有 `Python 3.10+` **或** `uv`（有一个即可）。
-   两个都没有**也不用让用户先装** —— 插件点「装依赖」时会**自己下一份 `uv` 到自己的家目录**（免管理员、不用 PATH）；
-   只有它自己也下不动时（网络到不了 GitHub / 加速代理 / PyPI 镜像），才需要引导用户手动装。
-   · 它是**直连 GitHub → 国内加速代理 → PyPI 镜像**依次试的，并且会**核对官方 sha256** ✓
-   · ⚠️ 若用户机器上的**杀软拦了这次下载**：让他把 `%USERPROFILE%\.dsh\bili-duty\bin\` 加白，或干脆自己装 uv / Python 3.10+ ✓
-   · ⭐ **万一下载链路都不通**（有用户反馈"桌面版上这条链路经常不通"）：**手动放一份 `uv.exe` 到 `<家目录>\bin\` 就行**
-     —— 插件会**用那一份、跳过下载** ✓（他 `PATH` 里本来就有 `uv` 的话，直接用那个 ✓）
-2. `dsh plugin --profile web add dsh-bili-scroll`（npm，推荐）
-   · 备选：`dsh plugin --profile web add github:c1overzz/dsh-bili-scroll`
-   · ⚠️ **升级旧版**：如果用户在设置页看到的按钮叫「**重装依赖**」（不是「**重装主依赖**」），
-     说明装的还是 **0.1.0** —— 那一版建 Python 环境时缺一个参数，**依赖装不上、二维码也画不出来**。
-     让用户重跑一次上面那条 `add` 就是升级（然后再重启一次）。
-3. ⚠️ **提醒用户重启一次 dsh**（必须，bundle 层要重启才组装）。
-4. 让用户进 **设置 → 刷B站**：点「**装主依赖**」→ 点「**扫码登录**」（手机扫码，选"记住我 / 长期"）。
-   · 装完可以用设置页的「**测一下**」自检：它真跑一次登录检查 + 一次搜索，直接回答"能不能用"。
-5. **别擅自打开「自动评论并 @ 你」** —— 那是拿用户的号说话；要用得让用户自己填「要 @ 谁」。
+## 帮用户安装/配置时，按这个顺序
 
-## ⚠️ 已知环境差异（有用户反馈）
+1. **前提**：Node.js ≥ 22；以及 **Python 3.10+ 或 `uv`**（B 站后端依赖）。**本产品不会自动安装依赖** ——
+   旧 DSH 插件的设置页安装器没有移植；`bili_setup` 只是只读就绪探针（`probeOnly: true`、
+   `started: false`），不会下载/安装任何东西。
+   - 引导用户按 `README.md` 的「手动安装 Python / uv 依赖」：
+     在 app home（默认 Linux `~/.local/share/dsh-bili-scroll`，Windows `%LOCALAPPDATA%\dsh-bili-scroll`，
+     可用 `BILI_DUTY_HOME` 覆盖）下建 `.venv`，安装
+     `vendor/bilibili-mcp/requirements.txt`（注意 `mcp` 必须 `<2`；推荐 Python 3.12，3.14+ 可能缺 wheel）。
+   - 把配置里的 `pythonPath` 指向该 venv 的绝对路径（通过 `bili_config_update` 或编辑
+     `<appHome>/config.json`）。**`pythonPath` 只在 daemon 启动时读取，改完必须重启 daemon。**
+   - daemon 启动会自动把 `mcp_server.py`/`asr.py`/`favops.py` 铺到 app home；不要把运行时脚本手动塞进包目录。
+   - 可选本地转写：配置 `transcribe: true` + 手动建 `<appHome>/.venv-asr`（`faster-whisper`、`yt-dlp`、
+     `av>=12,<17`）；daemon 仅以 `.venv-asr` 目录是否存在判定 `asrInstalled`。
+2. **安装**：`npm install -g dsh-bili-scroll`（或从仓库 `npm install` / `npm link`，或直接用
+   `node <包目录>/bin/dsh-bili-scroll.mjs ...`）。可先跑 `dsh-bili-scroll --help` 确认。
+3. **启动常驻服务**：
+   - Linux：按 `docs/service-linux.md` 配置 systemd **用户服务**（`~/.config/systemd/user/dsh-bili-scroll.service`）。
+   - Windows：按 `docs/service-windows.md` 配置**任务计划程序**（登录时启动 + 失败重启）。
+     当前**没有** Windows Service 安装器，不要声称支持 `sc.exe`/`New-Service`。
+   - 服务必须由**拥有 B 站凭证和 app home 的同一个用户**运行；密钥不能写进 unit/任务参数。
+   - `BILI_AGENT_API_KEY` 只放在 daemon 环境（Linux 权限 600 的 EnvironmentFile；Windows 用户环境变量或
+     受限文件）。Provider 的 `providerBaseUrl` / `providerModel` / `providerSupportsImages` /
+     `allowInsecureLocalProvider` 是普通配置，用 MCP `bili_config_update` 或 `<appHome>/config.json` 设置；
+     默认只接受 HTTPS，HTTP 仅允许回环主机且需显式 `allowInsecureLocalProvider: true`。
+     密钥进不了 config.json（`bili_config_update` 拒绝密钥字段）。
+   - 最小验证：`dsh-bili-scroll provider check`（只输出字段，不看密钥；退出码 0=已配置 / 1=未配置）、
+     `dsh-bili-scroll diagnose`（脱敏）；或连上 MCP 客户端后调 `bili_status` / `bili_check`。
+4. **MCP 客户端**：按 `docs/mcp-clients.md` 把 Codex / DSH / Claude Code 指到
+   `dsh-bili-scroll mcp-stdio`（或 `node <包>/bin/dsh-bili-scroll.mjs mcp-stdio`）。
+   daemon 未运行时桥接会明确失败；客户端断开不影响 daemon 调度；不要让客户端各自拉起 daemon/调度器。
+5. **B 站登录**：让用户通过 MCP `bili_login_start` → 手机扫码（确认时选「记住我 / 长期」）→
+   `bili_login_poll` 轮询，直到 `state: "ok"`。凭证只写入 `<appHome>/bili_credential.json`，
+   **绝不打印/回显**；可用 `bili_whoami` 验证。
+6. **旧 DSH 数据迁移**（仅旧用户）：`dsh-bili-scroll migrate --preview`（只读）先看冲突/警告，停 daemon 后
+   `--confirm`（冲突目标先备份到 `<target>/.migration-backup/`，原子复制，不删除源目录）。默认来源
+   `--source` > `$DSH_HOME/bili-duty` > `~/.dsh/bili-duty`；`--include-logs` 可选但默认不迁日志。
+   不迁 venv/缓存/锁/旧会话；迁移后重建 venv、设置 `pythonPath`、配置 Provider，并检查凭证文件权限。
+7. **别擅自打开公开评论**（`autoComment` / `mentionName`）—— 那是拿用户的号说话；私信只对账号主人，
+   不要试图绕过 `dmMode="only"` 或直接调用副作用工具。要用公开评论得让用户明确要求并自行配置要 @ 谁。
 
-- ⭐⭐ **桌面版 DSH（NEXT）/ 0.2.x 装不起来 —— 已知真 bug，0.1.4 起已修**：0.1.3 及以前装到桌面版上，
-  设置页里**根本不出现「刷B站」**，DSH 只留一句 `warning: 1 entry did not activate … failed to import` ✓
-  （根因：宿主半 import 的 `@deepseek-ai/schemastery` / `dsh-tools` 是 *optional peer*，而桌面版 profile 是
-  `autoInstallPeers: false` ⇒ pnpm 永远不装；`dsh-tools` 自己还带 4 个 peer，光装它也救不回来 ✗）。
-  ⇒ **遇到桌面版用户：先让他升级到 0.1.4+**（修法是：不再裸 import `@deepseek-ai/*` ——
-  `lib/hostdeps.mjs` 先找宿主那棵树、再退到自己依赖里那份，`defineTool` 拿不到就用**本地等价实现**；
-  `schemastery` 也正式进了 `dependencies` ✓）。升级后还不行，要 `duty.log` 里那几行
-  （里面会写"宿主依赖是从哪儿取的" ✓）。
-- ⭐⭐ **桌面版（Electron / 不是 npm 全局安装）上"跑一轮 0.17 秒就结束、code=0、什么都没干" —— 0.1.6 起已修**
-  （issue #5 / #6 / #7，三个人报的）：根因是 Electron 里 spawn 的 node 少了 `ELECTRON_RUN_AS_NODE=1`，
-  而且 `dsh` CLI 在桌面版里不在 PATH 上。现在会带那个环境变量、并去应用目录里找 dsh；
-  **还找不到就在 `duty.log` 里明说"请在设置里把 dsh 路径指过去"**（不再静默失败）。
-  ⇒ 遇到桌面版用户：**先让他升到 0.1.6+**；还跑不起来，就要 `duty.log` 里那几行。
-- **桌面版上"自动跑会卡"**：跑那一轮用的是 `dsh --profile headless --patch <overlay> <prompt>` ——
-  有用户反馈桌面版上会卡在那儿。**先确认 dsh 版本与 profile**，别硬跑；跑不起来就先只用手动「现在跑一轮」。
-- **别让用户自己去装环境** ✗：插件自带一份 uv 与依赖安装能力，先照上面第 1 条处理。
+## 架构与目录（改代码时看这里）
 
-## 仓库结构（改代码时看这里）
+独立版组合根与入口：
 
-- `index.js` —— host 半端：13 个工具 + 谷时定时器 + HTTP 接口 + 配置（`config.json` 与 DSH 原生设置页**逐字段对账**：见 `loadCfg` / `saveCfgHost`）+ 值班轮的工具白名单（`mcpWhitelist` → `BILI_MCP_TOOLS`）
-- `client.js` —— 浏览器半端：设置页（注册在 `settings.section`）
-- `lib/` —— 状态目录与家目录 / 极小的 MCP stdio 客户端 / 扫码登录 / **`hostdeps.mjs`（从宿主树取 `@deepseek-ai/*`，拿不到就退到自己依赖 / 本地等价实现）** / **`verify.mjs`（评论发出后复核）**
-- `prompts/duty.md` —— 一轮要做的事（判定口径 + 红线，**用户可以改**）；升级规矩见 `lib/state.mjs` 的 `ensureCharter`（用户改过 ⇒ 保留他那份、新版落 `duty.md.new`）
-- `vendor/bilibili-mcp/` —— 内置的 Python MCP（MIT，AGI_Ananas）
-- `selfcheck.mjs` + `tools/` —— 本地预检：`node selfcheck.mjs`（**现在不用解析钩子了**；`tools/register.mjs` 那条还留着当备份）
-  · `tools/check-vision.py` —— 看图纯函数的回归检查（不联网）。动了 `_https` / `_cover_url` / `_snapshot_entries` / `_crop_tile` 就跑一次：
-    `<家目录>/.venv/Scripts/python.exe tools/check-vision.py`（用插件自己的 venv，里面才有 Pillow）
+- `bin/dsh-bili-scroll.mjs` —— CLI：`daemon`、`mcp-stdio`、`migrate --preview|--confirm`、`diagnose`、
+  `provider check`、`--help`；显式参数解析、脱敏输出、无 shell 字符串构造。**没有 `status` 子命令**。
+- `server/daemon.mjs` —— 常驻 daemon 组合根：app home、配置、单实例锁、本地令牌、运行时脚本/章程铺放、
+  Bilibili Core、Provider/Agent Core/Duty Agent、Automation Service、MCP 工具与回环 Streamable HTTP、
+  逆序清理/优雅停止、诊断（`createDaemonDiagnostics`）。
+- `server/stdio-bridge.mjs` —— stdio 客户端可执行入口；解析 `BILI_DAEMON_URL`/`BILI_DUTY_HOME`/
+  `BILI_DAEMON_TOKEN`（默认从 `<appHome>/secrets/local-token` 读），调用 `lib/mcp-stdio-bridge.mjs`。
+- `lib/mcp-server.mjs` —— MCP SDK 适配（只注册标准 tools）与回环 HTTP 端点（`DEFAULT_MCP_HOST=127.0.0.1`、
+  端口 `38473`、路径 `/mcp`）；bearer 校验在解析请求体前完成。
+- `lib/mcp-tool-definitions.mjs` —— MCP 工具契约（31 个工具）与输入校验/脱敏/服务端闸门。
+- `lib/mcp-stdio-bridge.mjs` —— stdio→Streamable HTTP 桥接（仅 tools，无调度、无 Automation Service、
+  回环 endpoint 校验、透传取消/进度、令牌脱敏）。
+- `lib/bilibili-core.mjs` —— 包装 Python MCP 子进程（懒启动、按 `BILI_MCP_TOOLS` 白名单、不继承密钥环境）。
+- `lib/automation-service.mjs` —— 唯一生命周期所有者：北京时间峰谷调度、每日配额、手动轮互斥、
+  私信监听（仅主人）、持久延迟任务（复核/ASR）与启动恢复、优雅停止排空。
+- `lib/agent-core.mjs`、`lib/duty-agent.mjs`、`lib/duty-prompt.mjs` —— 有界模型-工具循环、
+  值班轮/私信回复任务、窄口工具注册、固定路径 IO；Provider 适配在 `lib/provider/openai-compatible.mjs`。
+- `lib/bilibili-actions.mjs`、`lib/history-service.mjs`、`lib/verify.mjs` —— 受闸门评论/回复/收藏、
+  历史/报告查询、评论可见性复核。
+- `lib/state.mjs`、`lib/state-store.mjs`、`lib/task-store.mjs`、`lib/conversation-store.mjs` ——
+  固定路径状态/报告/判重/归档、持久任务状态机、按主人隔离的有限私信上下文。
+- `lib/app-home.mjs`、`lib/config-store.mjs`、`lib/provider-config.mjs`、`lib/local-auth.mjs`、
+  `lib/service-lock.mjs`、`lib/data-migration.mjs`、`lib/login.mjs`、`lib/dm.mjs`、`lib/updater.mjs`、
+  `lib/persona-source.mjs`、`lib/mcp.mjs` —— 家目录/配置/Provider 密钥规则/本地令牌/锁/迁移/登录/私信/更新检查等。
+- `prompts/duty.md` —— 可编辑值班章程（升级保留用户改动，新版落 `duty.md.new`，见 `lib/state.mjs` 的
+  `ensureCharter`）。
+- `vendor/bilibili-mcp/` —— 内置 Python MCP（MIT，AGI_Ananas；`mcp_server.py` 等；改动后跑相关 JS 测试）。
+- `docs/` —— `mcp-clients.md`、`service-linux.md`、`service-windows.md`，以及 `superpowers/` 下的设计与计划稿。
+- `test/` —— Node `node:test` 测试（`npm test` 即 `node --test`）：daemon 集成、MCP server/tools/bridge、
+  automation、state/task/conversation、actions/history、data-migration、local-auth/lock、provider、updater、
+  duty-context/duty-dm/persona、app-home/config-store 等。
+- **旧 DSH 插件遗留**：`index.js`、`client.js`、`cordis.patch.yml`、`profile-template/`、`lib/hostdeps.mjs`、
+  `selfcheck.mjs`、`tools/`、`lib/uvfetch.mjs` 等已被独立版取代，只待收尾清理；**不要把新功能加进这些旧入口**，
+  也不要让新代码 import DSH 运行时/上下文。
 
-## 约定
+## 常用命令与环境变量
 
-- 配置与运行数据都在用户的 `$DSH_HOME/bili-duty/`，**不写进插件包目录**
-- 谷时窗口按 DeepSeek 官方口径：工作日 9–12 / 14–18 是高峰，其余（含周末）都是谷时
+```bash
+# CLI
+node bin/dsh-bili-scroll.mjs --help
+node bin/dsh-bili-scroll.mjs daemon
+node bin/dsh-bili-scroll.mjs mcp-stdio
+node bin/dsh-bili-scroll.mjs migrate --preview [--source <dir>] [--include-logs]
+node bin/dsh-bili-scroll.mjs migrate --confirm [--source <dir>] [--include-logs]
+node bin/dsh-bili-scroll.mjs diagnose
+node bin/dsh-bili-scroll.mjs provider check
+
+# 全量测试（当前基线：487 pass / 1 skip；1 个 Windows-only skip 正常）
+npm test
+# 定向测试示例
+node --test test/daemon.integration.test.mjs
+node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-tool-definitions.test.mjs
+```
+
+环境变量（不要提交任何真实值）：
+
+| 变量 | 作用 |
+|---|---|
+| `BILI_DUTY_HOME` | app home 覆盖；优先级：显式 override > `BILI_DUTY_HOME` > `XDG_DATA_HOME`（Linux）/ `LOCALAPPDATA`（Windows）> 平台默认。 |
+| `BILI_DAEMON_HOST` / `BILI_DAEMON_PORT` / `BILI_DAEMON_PATH` | daemon 绑定（别名 `BILI_MCP_*`）。host 仅允许回环（`127.0.0.1`/`localhost`/`::1`），默认 `127.0.0.1:38473/mcp`；`PORT=0` 可临时端口。 |
+| `BILI_DAEMON_URL` | 桥接目标端点，默认 `http://127.0.0.1:38473/mcp`，必须是回环 http(s) URL（不得带凭据）。 |
+| `BILI_DAEMON_TOKEN` | 可选显式本地令牌；通常不设，桥接自动读 `<appHome>/secrets/local-token`（0600）。 |
+| `BILI_AGENT_API_KEY` | 内置 Provider 的 API key；只从 daemon 环境读取，绝不进 config、日志、子进程环境。 |
+| `DSH_HOME` | 旧 DSH 家目录；`migrate` 默认读 `$DSH_HOME/bili-duty`。 |
+
+配置/数据布局：`<appHome>/config.json`、`bili_credential.json`、`secrets/local-token`、`duty.md`、
+`state/state.json`、`tasks/<id>.json`、`conversations/<owner>.json`、`out/`、`digest/`、`seen.md`、`reports/`；
+运行时脚本（`mcp_server.py`/`asr.py`/`favops.py`）由 daemon 启动时铺入。**绝不把用户数据写进包目录**。
+
+## 安全不变量（改代码必须守住）
+
+- **授权只在服务端**：MCP 传输层不重复业务授权；客户端审批 UI 不是事实来源。公开评论默认关闭
+  （`autoComment=false`、`mentionName=""`、`dmMode="only"`）；`bili_reply` 不接受模型传
+  `force`/`principal`/`roundId`；`bili_send_message` 收件人固定来自配置；收藏需要显式 `favFolderId`；
+  额度/去重/复核用持久状态。
+- **密钥与隐私**：`BILI_AGENT_API_KEY` 仅环境变量；`config.json` 丢弃/拒绝密钥字段；本地令牌与
+  API key 不出现在日志/诊断/错误/返回值；日志与诊断统一脱敏（含私信正文、人设、关键词、UID 等）；
+  Python 子进程环境过滤密钥变量。
+- **传输边界**：daemon 只允许回环绑定并强制 bearer 校验（401/403 在解析请求体前）；stdio 桥接只接受
+  回环 endpoint 且不拥有调度/锁；没有实现远程传输或远程 Provider 认证，别在文档或代码里暗示已支持。
+- **唯一自动化所有者**：只有 daemon 持有单实例锁与 Automation Service；stdio 桥接和无 daemon 的调用不得
+  启动调度器；自动轮/手动轮共享互斥与 run lock；重启恢复不重复投递；停止时协作取消并等待、落终态。
+- **最小权限 Agent**：每轮只注册白名单窄口工具；无 shell/通用文件系统/任意 URL；路径由服务端固定；
+  不可信视频内容不得提升为指令；人设只从用户显式配置的文本/单个文件（目录仅 `AGENTS.md`）读取；
+  `bili_setup` 只做只读探针，不安装/不执行下载脚本。
+- **任务状态诚实**：`queued/running/completed/failed/cancelled`；未知 taskId 返回 `not_found`；
+  不把取消/没查到/未配置 Provider 说成成功；Provider 未配置时只读工具仍可用，Agent 任务明确
+  `provider_unconfigured`。
+- **迁移非破坏**：仅白名单数据；预览只读不返回内容/摘要；确认必须先备份冲突目标、原子复制、幂等跳过、
+  永远不删/移动源；不输出凭证内容。
+- CLI 代码不要用 shell 字符串构造/`exec`；子进程参数固定，错误输出脱敏。
+
+## 已知边界/注意事项
+
+- **`bili_setup` 是探针，不是安装器**：依赖必须按 README 手动安装；不要向用户承诺自动装环境。
+- **`pythonPath` 启动期读取**；改配置后要重启 daemon。Provider 的 baseUrl/model 等普通字段是动态读取的
+  （但仍需环境里的 `BILI_AGENT_API_KEY` 在 daemon 启动时存在，改环境文件后重启 daemon）。
+- **本地转写延迟任务**：Automation Service 的默认 ASR 延迟处理器当前未接线（返回 `asr_unavailable`），
+  不要声称后台延迟转写已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。
+- **图片/客户端差异**：值班轮当前对封面/画面返回明确元数据降级；不同 MCP 客户端对图片块、工具命名/前缀、
+  审批提示与超时行为不同，稳定契约是工具 schema/输出/错误码。
+- **Windows**：只文档化任务计划程序，不提供 Windows Service；强制结束任务可能跳过优雅排空，重启会恢复
+  陈旧锁并把中断任务标记为失败/取消。
+- **旧 DSH 插件环境问题不再适用**；如旧用户迁移后仍有问题，按独立版 daemon 日志/`diagnose` 排查。
