@@ -48,6 +48,109 @@ function waitForExit(child) {
   })
 }
 
+/** 启动多个子进程：全部 ready 后同时抢锁，全部拿到结果后再统一释放。 */
+function raceReclaimWorkers(t, home, count = 6) {
+  const moduleUrl = new URL('../lib/service-lock.mjs', import.meta.url).href
+  const script = [
+    `import { acquireServiceLock } from ${JSON.stringify(moduleUrl)};`,
+    'const [appHome] = process.argv.slice(1);',
+    "process.stdout.write(JSON.stringify({ event: 'ready' }) + '\\n');",
+    "process.stdin.setEncoding('utf8');",
+    "await new Promise((resolve) => { process.stdin.once('data', () => resolve()); });",
+    'process.stdin.pause();',
+    'let lock = null;',
+    'let result;',
+    'try {',
+    '  lock = acquireServiceLock({ appHome });',
+    '  result = { event: \'result\', ok: true, pid: process.pid, acquired: lock.acquired, ownerPid: lock.owner?.pid ?? null };',
+    '} catch (err) {',
+    '  result = { event: \'result\', ok: false, pid: process.pid, message: String(err?.message ?? err) };',
+    '}',
+    'process.stdout.write(JSON.stringify(result) + \'\\n\');',
+    "await new Promise((resolve) => { process.stdin.once('data', () => resolve()); process.stdin.resume(); });",
+    'if (lock?.acquired) lock.release();',
+    "process.stdout.write(JSON.stringify({ event: 'done' }) + '\\n');",
+  ].join('\n')
+  const children = Array.from({ length: count }, () => spawn(
+    process.execPath,
+    ['--input-type=module', '-e', script, home],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  ))
+  t.after(() => {
+    for (const child of children) {
+      if (child.exitCode === null) {
+        try { child.kill('SIGKILL') } catch { /* 已退出 */ }
+      }
+    }
+  })
+  return new Promise((resolve, reject) => {
+    const buffers = new Array(count).fill('')
+    const errOut = new Array(count).fill('')
+    const ready = new Array(count).fill(false)
+    const results = new Array(count).fill(null)
+    let resultsSeen = 0
+    let closed = 0
+    let started = false
+    let released = false
+    let settled = false
+    const finish = (err, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) {
+        for (const child of children) {
+          try { child.kill('SIGKILL') } catch { /* 已退出 */ }
+        }
+        reject(err)
+      } else {
+        resolve(value)
+      }
+    }
+    const timer = setTimeout(() => finish(new Error('reclaim race workers timed out')), 15000)
+    children.forEach((child, i) => {
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        buffers[i] += chunk
+        let newline
+        while ((newline = buffers[i].indexOf('\n')) >= 0) {
+          const line = buffers[i].slice(0, newline).trim()
+          buffers[i] = buffers[i].slice(newline + 1)
+          if (!line) continue
+          let msg
+          try {
+            msg = JSON.parse(line)
+          } catch {
+            return finish(new Error(`worker ${i} produced invalid output: ${line}`))
+          }
+          if (msg.event === 'ready') {
+            ready[i] = true
+            if (!started && ready.every(Boolean)) {
+              started = true
+              for (const c of children) c.stdin.write('go\n')
+            }
+          } else if (msg.event === 'result') {
+            results[i] = msg
+            resultsSeen++
+            if (resultsSeen === count && !released) {
+              released = true
+              for (const c of children) c.stdin.end('release\n')
+            }
+          }
+        }
+      })
+      child.stderr.on('data', (chunk) => { errOut[i] += chunk })
+      child.on('error', (err) => finish(err))
+      child.on('close', (code) => {
+        if (settled) return
+        if (code !== 0) return finish(new Error(`worker ${i} exited ${code}: ${errOut[i]}`))
+        closed++
+        if (closed === count) finish(null, results)
+      })
+    })
+  })
+}
+
 test('acquire creates a lock record with PID and injected timestamp, release removes it', (t) => {
   const home = makeHome(t)
   const lock = acquireServiceLock({
@@ -177,6 +280,75 @@ test('crash-aged lock is reclaimed when PID liveness cannot be confirmed', (t) =
   })
   assert.equal(preserved.acquired, false)
   assert.equal(preserved.owner.pid, 8888)
+})
+
+test('stale or corrupt reclaim mutex sidecar is cleaned up during recovery', (t) => {
+  const home = makeHome(t)
+  const reclaimPath = `${lockPathOf(home)}.reclaim`
+  const staleLock = { pid: 999001, startedAt: NOW - 1000, token: 'dead-lock-owner' }
+
+  // 持有者已死且过旧的旁路互斥
+  writeLock(home, staleLock)
+  writeFileSync(reclaimPath, JSON.stringify({ pid: 999002, startedAt: NOW - STALE_LOCK_AGE_MS * 2, token: 'dead-mutex' }), 'utf8')
+  let lock = acquireServiceLock({ appHome: home, pid: 1234, now: () => NOW, isPidAlive: () => false })
+  assert.equal(lock.acquired, true)
+  assert.equal(lock.owner.pid, 1234)
+  assert.equal(existsSync(reclaimPath), false)
+  assert.equal(lock.release(), true)
+
+  // 损坏的旁路互斥
+  writeLock(home, staleLock)
+  writeFileSync(reclaimPath, 'not json {', 'utf8')
+  lock = acquireServiceLock({ appHome: home, pid: 2345, now: () => NOW, isPidAlive: () => false })
+  assert.equal(lock.acquired, true)
+  assert.equal(lock.owner.pid, 2345)
+  assert.equal(existsSync(reclaimPath), false)
+  assert.equal(lock.release(), true)
+  assert.equal(existsSync(reclaimPath), false)
+})
+
+test('live reclaim mutex holder blocks reclaim within bounded wait and its sidecar is preserved', (t) => {
+  const home = makeHome(t)
+  const reclaimPath = `${lockPathOf(home)}.reclaim`
+  writeLock(home, { pid: 999003, startedAt: NOW - 1000, token: 'dead-lock-owner' })
+  const sidecar = { pid: 888004, startedAt: NOW - 1000, token: 'live-mutex-owner' }
+  writeFileSync(reclaimPath, JSON.stringify(sidecar), 'utf8')
+  const lockBefore = readFileSync(lockPathOf(home), 'utf8')
+
+  const startedAt = Date.now()
+  const lock = acquireServiceLock({
+    appHome: home,
+    pid: 1234,
+    now: () => NOW,
+    isPidAlive: (pid) => pid === 888004,
+  })
+  const elapsed = Date.now() - startedAt
+
+  assert.equal(lock.acquired, false)
+  assert.equal(lock.owner.pid, 999003)
+  assert.ok(elapsed >= 50, 'should have waited/backed off instead of immediately giving up')
+  assert.ok(elapsed < 5000, 'wait must be bounded')
+  assert.equal(readFileSync(reclaimPath, 'utf8'), JSON.stringify(sidecar))
+  assert.equal(readFileSync(lockPathOf(home), 'utf8'), lockBefore)
+})
+
+test('concurrent reclaim of one stale lock never lets two processes both acquire', async (t) => {
+  const home = makeHome(t)
+  const dead = spawn(process.execPath, ['-e', ''], { stdio: 'ignore', windowsHide: true })
+  await waitForExit(dead)
+  writeLock(home, { pid: dead.pid, startedAt: Date.now(), token: 'dead-reclaim-owner' })
+
+  const results = await raceReclaimWorkers(t, home, 6)
+  for (const [i, result] of results.entries()) {
+    assert.equal(result.ok, true, `worker ${i} failed: ${result.message}`)
+  }
+  const winners = results.filter((r) => r.acquired)
+  assert.equal(winners.length, 1, `expected exactly one winner, got ${JSON.stringify(results)}`)
+  for (const result of results) {
+    if (!result.acquired) assert.equal(result.ownerPid, winners[0].pid)
+  }
+  assert.equal(existsSync(lockPathOf(home)), false)
+  assert.equal(existsSync(`${lockPathOf(home)}.reclaim`), false)
 })
 
 test('corrupt lock files are replaced predictably', (t) => {
