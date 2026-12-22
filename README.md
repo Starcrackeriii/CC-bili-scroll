@@ -186,6 +186,10 @@ HF_ENDPOINT=https://hf-mirror.com HF_HOME="$APP_HOME/.hf-cache" HF_HUB_DISABLE_X
 Windows 对应 `.venv-asr\Scripts\python.exe`（完整命令见
 [docs/service-windows.md](docs/service-windows.md)）。建好环境后重启 daemon。
 
+转写子进程启动后会脱离当前轮次继续跑，结果落盘在 `<appHome>/tmp/<bvid>.txt`（`job_id→bvid` 映射在
+`<appHome>/tmp/jobs/`）；下一轮或 daemon 重启后仍可用 `bili_transcribe_result(job_id)` 取回，
+已经转过的视频再次调用 `bili_transcribe` / `bili_transcribe_start` 会直接返回已有结果、不重跑。
+
 ### 自检
 
 daemon 运行后调用 MCP 工具：

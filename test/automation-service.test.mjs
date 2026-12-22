@@ -102,6 +102,9 @@ function makeWorld(options = {}) {
     async runDuty(input) {
       dutyCalls.push(input)
       if (options.dutyImpl) return options.dutyImpl(input, world)
+      if (configState.current.reportLevel !== 'off') {
+        stateStore.appendReport({ day: time.day(), text: '（本轮值班已完成）' })
+      }
       return { state: 'completed', summary: '值班轮已完成', error: null, taskId: input.taskId }
     },
     async runDmReply(input) {
@@ -341,11 +344,12 @@ test('failed automatic round does not consume the window; next tick retries and 
   let attempts = 0
   await withWorld({
     now: MONDAY_NOON,
-    dutyImpl: async (input) => {
+    dutyImpl: async (input, world) => {
       attempts++
       if (attempts === 1) {
         return { state: 'failed', summary: null, error: { code: 'provider_http_error', message: 'boom' }, taskId: input.taskId }
       }
+      world.stateStore.appendReport({ day: world.time.day(), text: '（重试成功的一轮）' })
       return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId }
     },
   }, async (world) => {
@@ -373,6 +377,39 @@ test('failed automatic round does not consume the window; next tick retries and 
     assert.equal(out.action, 'skipped')
     assert.equal(out.reason, 'already_ran_window')
     assert.equal(world.dutyCalls.length, 2)
+  })
+})
+
+test('completed automatic round that produces no report does not consume the window', async () => {
+  let attempts = 0
+  await withWorld({
+    now: MONDAY_NOON,
+    dutyImpl: async (input, world) => {
+      attempts++
+      if (attempts >= 3) world.stateStore.appendReport({ day: world.time.day(), text: '（第三轮写出了报告）' })
+      return { state: 'completed', summary: 'done', error: null, taskId: input.taskId }
+    },
+  }, async (world) => {
+    const key = `${world.time.day()}:noon`
+    let out = await world.service.tick()
+    await world.service.waitForIdle()
+    let auto = world.stateStore.readState().automation
+    assert.notEqual(auto.windows?.[key], true)
+    assert.equal(auto.windowTries?.[key], 1)
+
+    out = await world.service.tick()
+    await world.service.waitForIdle()
+    auto = world.stateStore.readState().automation
+    assert.notEqual(auto.windows?.[key], true)
+    assert.equal(auto.windowTries?.[key], 2)
+
+    // 第三轮才真的写出报告
+    out = await world.service.tick()
+    await world.service.waitForIdle()
+    assert.equal(out.action, 'ran')
+    auto = world.stateStore.readState().automation
+    assert.equal(auto.windows?.[key], true)
+    assert.equal(auto.windowTries?.[key], undefined)
   })
 })
 

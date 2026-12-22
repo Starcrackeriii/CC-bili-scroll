@@ -164,15 +164,19 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 - **`bili_setup` 是探针，不是安装器**：依赖必须按 README 手动安装；不要向用户承诺自动装环境。
 - **`pythonPath` 启动期读取**；改配置后要重启 daemon。Provider 的 baseUrl/model 等普通字段是动态读取的
   （但仍需环境里的 `BILI_AGENT_API_KEY` 在 daemon 启动时存在，改环境文件后重启 daemon）。
-- **自动窗口按结果记账并在失败时重试**：窗口账本在自动轮结束后才落盘——`completed` 才把窗口记为已用；
-  失败/取消计入 `windowTries`，下一跳（60 秒后）重试，同一窗口累计 3 次（`AUTOMATION_MAX_WINDOW_TRIES`）
-  仍失败才关闭该窗口。Provider 未配置时自动调度直接跳过（`provider_unconfigured`），不创建任务、
-  不消耗窗口。需要立即重试时用 `bili_run_start` 触发手动轮（共享互斥/run lock，不占用自动窗口额度，
-  显式手动轮不走 `manualCooldownMin` 冷却）。
+- **自动窗口按结果记账并在失败时重试**（对齐 upstream 2.5.2 #195）：窗口账本在自动轮结束后才落盘——
+  `reportLevel=off` 时按任务 `completed` 判定；其余档位必须真的改动/产出了当天报告才算这一档跑成。
+  失败/取消/没产出报告计入 `windowTries`，下一跳（60 秒后）重试，同一窗口累计 3 次
+  （`AUTOMATION_MAX_WINDOW_TRIES`）仍失败才关闭该窗口。Provider 未配置时自动调度直接跳过
+  （`provider_unconfigured`），不创建任务、不消耗窗口。需要立即重试时用 `bili_run_start` 触发手动轮
+  （共享互斥/run lock，不占用自动窗口额度，显式手动轮不走 `manualCooldownMin` 冷却）。
 - **内置 Agent 循环上限可配置**：`agentMaxTurns`（默认 40，1–200）与 `agentMaxToolCalls`
   （默认 80，0–2000）在 daemon 启动时读取并传给 Agent Core；其他上限仍见 `AGENT_CORE_DEFAULT_LIMITS`。
 - **本地转写延迟任务**：Automation Service 的默认 ASR 延迟处理器当前未接线（返回 `asr_unavailable`），
-  不要声称后台延迟转写已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。
+  不要声称延迟任务已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。vendored
+  `mcp_server.py` 已合入 upstream 2.5.4 #201：转写子进程 detach 后继续跑，job_id→bvid 映射与结果落盘
+  （`tmp/jobs/<job_id>.json`、`tmp/<bvid>.txt`），跨轮/重启可用 `bili_transcribe_result` 取回；
+  已转过的视频再调 `bili_transcribe` / `bili_transcribe_start` 直接复用结果，不重跑。
 - **图片/客户端差异**：值班轮在 `providerSupportsImages: true` 且 Provider `capabilities().images === true`
   时把 `bili_cover`/`bili_frames` 图片作为多模态 user 消息附件交给模型（Agent Core 的 `withToolImages`
   约定；base64 不进 tool 文本/任务记录）；未开启或取不到图时返回明确元数据降级（`image_skip_reason`）。
