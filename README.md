@@ -165,26 +165,44 @@ python -m venv "$env:APP_HOME\.venv"
 
 （Windows 把 `pythonPath` 换成上面的 `C:\\Users\\...\\Scripts\\python.exe` 即可。）
 
+**为什么建议写绝对路径**：daemon 通常以 systemd 用户服务 / Windows 任务计划程序 / 桌面组件启动，
+它们的 `PATH` 往往和你登录终端里的不同，`"python"` 很容易指到没装依赖的系统 Python；相对路径又是
+相对 daemon 的工作目录（app home）解析，极容易指错。绝对路径明确指向 venv 里的解释器，最不容易出岔子。
+
 **`pythonPath` 只在 daemon 启动时读取，改完必须重启 daemon。** daemon 启动时会把
 `mcp_server.py`、`asr.py`、`favops.py` 从包内铺到 `<appHome>/`（并维护可编辑的 `duty.md` 值班章程），
 所以运行时脚本不需要手动复制；如果 `bili_check` 提示运行脚本缺失，重启一次 daemon 即可重新铺好。
 
 ### 可选：本地转写（ASR）
 
-`transcribe` 默认关闭。开启后（配置 `transcribe: true`）使用独立环境 `<appHome>/.venv-asr`
-（daemon 仅以该目录是否存在判定 `asrInstalled`），需要手动安装 `faster-whisper`、`yt-dlp`，
-并把 `av` 钉在 `<17`（`faster-whisper` 1.2.x 需要的参数在 av 17+ 被移除）。推荐 Python 3.12：
+`transcribe` 默认关闭。开启后（配置 `transcribe: true`）需要 `faster-whisper`、`yt-dlp`，
+并把 `av` 钉在 `<17`（`faster-whisper` 1.2.x 需要的参数在 av 17+ 被移除）。推荐 Python 3.12。
+
+转写依赖有两个放法（daemon 两者都认）：
+
+- **和主环境共用同一个 venv（推荐，部署最简单）**：把上面三个包装进 `pythonPath` 指向的那个环境
+  （例如项目根的 `./.venv`），daemon 检测到 `pythonPath` 解释器能 `import faster_whisper, yt_dlp, av`
+  就判定 `asrInstalled=true`；
+- **独立环境 `<appHome>/.venv-asr`**：单独再建一个 venv，daemon 只要看到该目录存在就判定已安装。
+
+共用 venv 的装法（项目根 `./.venv` 为例，在项目目录执行）：
+
+```bash
+uv pip install --python ./.venv/bin/python faster-whisper yt-dlp 'av>=12,<17'
+# 可选：预热模型（Whisper 模型缓存到 app home 的 .hf-cache）
+HF_ENDPOINT=https://hf-mirror.com HF_HOME="$APP_HOME/.hf-cache" HF_HUB_DISABLE_XET=1 \
+  ./.venv/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("small")'
+```
+
+如果选独立环境，改成建 `$APP_HOME/.venv-asr` 并用它的解释器安装同样的包：
 
 ```bash
 uv venv --seed --python 3.12 "$APP_HOME/.venv-asr"
 uv pip install --python "$APP_HOME/.venv-asr/bin/python" faster-whisper yt-dlp 'av>=12,<17'
-# 可选：预热模型（Whisper 模型缓存到 app home 的 .hf-cache）
-HF_ENDPOINT=https://hf-mirror.com HF_HOME="$APP_HOME/.hf-cache" HF_HUB_DISABLE_XET=1 \
-  "$APP_HOME/.venv-asr/bin/python" -c 'from faster_whisper import WhisperModel; WhisperModel("small")'
 ```
 
-Windows 对应 `.venv-asr\Scripts\python.exe`（完整命令见
-[docs/service-windows.md](docs/service-windows.md)）。建好环境后重启 daemon。
+Windows 对应 `.venv\Scripts\python.exe` 或 `.venv-asr\Scripts\python.exe`（完整命令见
+[docs/service-windows.md](docs/service-windows.md)）。装好后重启 daemon。
 
 转写子进程启动后会脱离当前轮次继续跑，结果落盘在 `<appHome>/tmp/<bvid>.txt`（`job_id→bvid` 映射在
 `<appHome>/tmp/jobs/`）；下一轮或 daemon 重启后仍可用 `bili_transcribe_result(job_id)` 取回，

@@ -1639,14 +1639,25 @@ def _job_bvid(job_id: str) -> str:
 
 
 def _transcribe_paths(bv: str):
-    """返回 (python, script, out_path)；缺东西时返回 (None, 原因, None)"""
+    """返回 (python, script, out_path)；缺东西时返回 (None, 原因, None)
+
+    转写环境优先用独立的 <appHome>/.venv-asr；没有时回退到当前 MCP 服务自身的解释器
+    （同 venv 部署：pythonPath 指向的 .venv 里同时装了 faster-whisper / yt-dlp / av）。
+    """
     py_candidates = [
         DUTY_HOME / ".venv-asr" / "Scripts" / "python.exe",
         DUTY_HOME / ".venv-asr" / "bin" / "python",
     ]
     py = next((str(p) for p in py_candidates if p.exists()), "")
     if not py:
-        return None, "转写环境没装好（设置页里有「装转写依赖」）", None
+        try:
+            import importlib.util
+            if all(importlib.util.find_spec(m) is not None for m in ("faster_whisper", "yt_dlp", "av")):
+                py = sys.executable
+        except Exception:
+            py = ""
+    if not py:
+        return None, "转写环境没装好（需要 <appHome>/.venv-asr，或在 pythonPath 指向的环境安装 faster-whisper、yt-dlp、av）", None
     script = DUTY_HOME / "asr.py"
     if not script.exists():
         return None, "找不到 asr.py（家目录里没有转写脚本）", None

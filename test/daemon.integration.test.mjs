@@ -15,7 +15,7 @@ import { loadOrCreateLocalToken } from '../lib/local-auth.mjs'
 import { acquireServiceLock } from '../lib/service-lock.mjs'
 import { dayKey } from '../lib/state.mjs'
 import { REQUIRED_TOOL_NAMES } from '../lib/mcp-tool-definitions.mjs'
-import { startDaemon } from '../server/daemon.mjs'
+import { startDaemon, createDaemonConfigStore } from '../server/daemon.mjs'
 import { main as cliMain, parseCliArgs } from '../bin/dsh-bili-scroll.mjs'
 
 const BV1 = 'BV1aaaaaaaaa'
@@ -299,6 +299,31 @@ test('daemon starts on an ephemeral loopback port and MCP tool calls reach compo
   assert.equal(withAsr.structuredContent.job_id, 'job-1')
   assert.ok(calls.call.some((entry) => entry.name === 'bili_transcribe_start'))
   assert.equal(started.configStore.get().asrInstalled, true)
+})
+
+test('asrInstalled falls back to the configured pythonPath interpreter (same-venv deployment)', { skip: process.platform === 'win32' }, (t) => {
+  const appHome = tempHome(t)
+  const fakePython = path.join(appHome, 'fake-python')
+  writeFileSync(fakePython, [
+    '#!/bin/sh',
+    'if [ "$1" = "-c" ]; then',
+    '  case "$2" in',
+    '    *faster_whisper*) exit 0;;',
+    '  esac',
+    'fi',
+    'exit 1',
+    '',
+  ].join('\n'), { mode: 0o755 })
+  writeAppConfig(appHome, { pythonPath: fakePython })
+  const ready = createDaemonConfigStore({ appHome })
+  assert.equal(ready.get().asrInstalled, true)
+
+  const appHome2 = tempHome(t)
+  const failingPython = path.join(appHome2, 'fake-python-fail')
+  writeFileSync(failingPython, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  writeAppConfig(appHome2, { pythonPath: failingPython })
+  const notReady = createDaemonConfigStore({ appHome: appHome2 })
+  assert.equal(notReady.get().asrInstalled, false)
 })
 
 test('unauthenticated MCP HTTP requests are rejected before tool execution', async (t) => {

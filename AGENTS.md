@@ -23,8 +23,9 @@
    - 把配置里的 `pythonPath` 指向该 venv 的绝对路径（通过 `bili_config_update` 或编辑
      `<appHome>/config.json`）。**`pythonPath` 只在 daemon 启动时读取，改完必须重启 daemon。**
    - daemon 启动会自动把 `mcp_server.py`/`asr.py`/`favops.py` 铺到 app home；不要把运行时脚本手动塞进包目录。
-   - 可选本地转写：配置 `transcribe: true` + 手动建 `<appHome>/.venv-asr`（`faster-whisper`、`yt-dlp`、
-     `av>=12,<17`）；daemon 仅以 `.venv-asr` 目录是否存在判定 `asrInstalled`。
+   - 可选本地转写：配置 `transcribe: true` + 手动安装 `faster-whisper`、`yt-dlp`、`av>=12,<17`。
+     可以装进 `pythonPath` 指向的同一个 venv（例如项目根 `./.venv`；daemon 探测该解释器能否 import
+     这三个包判定 `asrInstalled`），或单独建 `<appHome>/.venv-asr`（目录存在即判定已安装）。
 2. **安装**：`npm install -g dsh-bili-scroll`（或从仓库 `npm install` / `npm link`，或直接用
    `node <包目录>/bin/dsh-bili-scroll.mjs ...`）。可先跑 `dsh-bili-scroll --help` 确认。
 3. **启动常驻服务**：
@@ -173,7 +174,8 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 - **内置 Agent 循环上限可配置**：`agentMaxTurns`（默认 40，1–200）与 `agentMaxToolCalls`
   （默认 80，0–2000）在 daemon 启动时读取并传给 Agent Core；其他上限仍见 `AGENT_CORE_DEFAULT_LIMITS`。
 - **本地转写延迟任务**：Automation Service 的默认 ASR 延迟处理器当前未接线（返回 `asr_unavailable`），
-  不要声称延迟任务已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。vendored
+  不要声称延迟任务已完成；直接工具调用需 `transcribe=true` 且 `asrInstalled=true`
+  （`pythonPath` 指向的环境有 faster-whisper/yt-dlp/av，或存在 `<appHome>/.venv-asr`）。vendored
   `mcp_server.py` 已合入 upstream 2.5.4 #201：转写子进程 detach 后继续跑，job_id→bvid 映射与结果落盘
   （`tmp/jobs/<job_id>.json`、`tmp/<bvid>.txt`），跨轮/重启可用 `bili_transcribe_result` 取回；
   已转过的视频再调 `bili_transcribe` / `bili_transcribe_start` 直接复用结果，不重跑。

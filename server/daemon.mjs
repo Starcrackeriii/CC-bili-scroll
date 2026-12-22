@@ -185,10 +185,16 @@ export function createDaemonConfigStore({ appHome } = {}) {
     throw new TypeError('appHome must be a non-empty string')
   }
   const home = path.resolve(appHome)
-  const detectAsrInstalled = () => existsSync(path.join(home, '.venv-asr'))
+  const asrPythonChecks = new Map()
+  const pythonHasAsr = (cfg) => {
+    const python = typeof cfg?.pythonPath === 'string' && cfg.pythonPath.trim() ? cfg.pythonPath.trim() : 'python'
+    if (!asrPythonChecks.has(python)) asrPythonChecks.set(python, checkAsrDependencies(python))
+    return asrPythonChecks.get(python)
+  }
+  const detectAsrInstalled = (cfg) => existsSync(path.join(home, '.venv-asr')) || pythonHasAsr(cfg)
   const get = () => {
     const cfg = loadConfig(home)
-    return { ...cfg, asrInstalled: detectAsrInstalled() }
+    return { ...cfg, asrInstalled: detectAsrInstalled(cfg) }
   }
   const save = (patch) => saveConfig(home, patch)
   return Object.freeze({
@@ -496,6 +502,25 @@ function checkPythonDependencies(pythonCommand) {
     const result = spawnSync(command, ['-c', 'import mcp, bilibili_api'], {
       encoding: 'utf8',
       timeout: 15000,
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'ignore'],
+    })
+    return !result.error && result.status === 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 转写依赖也可以装在主 pythonPath 指向的同一个虚拟环境里（例如项目根 ./.venv），
+ * 不一定要单独建 `<appHome>/.venv-asr`。这里探测该解释器能否 import 三个包。
+ */
+function checkAsrDependencies(pythonCommand) {
+  const command = typeof pythonCommand === 'string' && pythonCommand.trim() ? pythonCommand.trim() : 'python'
+  try {
+    const result = spawnSync(command, ['-c', 'import faster_whisper, yt_dlp, av'], {
+      encoding: 'utf8',
+      timeout: 20000,
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'ignore'],
     })
@@ -998,6 +1023,9 @@ export async function startDaemon(options = {}) {
       BILI_MCP_TOOLS: BILI_CORE_TOOLS.join(','),
       PYTHONUTF8: '1',
       PYTHONIOENCODING: 'utf-8',
+      BILI_DUTY_ASR_MODEL: typeof initialConfig.asrModel === 'string' && initialConfig.asrModel.trim()
+        ? initialConfig.asrModel.trim()
+        : 'small',
     })
     const coreOptions = {
       appHome: home,
