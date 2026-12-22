@@ -1,16 +1,16 @@
 # MCP 客户端接入（Codex / DSH / Claude Code）
 
-`dsh-bili-scroll` 对外只提供一套 MCP 工具契约。Codex、DSH、Claude Code 等 MCP 客户端都通过同一个
+`cc-bili-scroll` 对外只提供一套 MCP 工具契约。Codex、DSH、Claude Code 等 MCP 客户端都通过同一个
 **stdio 桥接入口**连接在本机运行的**常驻 daemon**：
 
 ```text
 MCP 客户端（Codex / DSH / Claude Code）
         │  stdio（MCP JSON-RPC）
         ▼
-dsh-bili-scroll mcp-stdio（本地桥接进程，只转发 tools/list 与 tools/call）
+cc-bili-scroll mcp-stdio（本地桥接进程，只转发 tools/list 与 tools/call）
         │  本机回环 Streamable HTTP + 本地 bearer 令牌
         ▼
-dsh-bili-scroll daemon（唯一常驻服务：调度器、私信监听、Agent Core、状态与任务）
+cc-bili-scroll daemon（唯一常驻服务：调度器、私信监听、Agent Core、状态与任务）
 ```
 
 > **谁负责调度？** 只有常驻 daemon 负责定时刷、峰谷窗口、私信监听和后台任务。
@@ -23,7 +23,7 @@ dsh-bili-scroll daemon（唯一常驻服务：调度器、私信监听、Agent C
 
 ## 前置条件
 
-1. 已安装本产品，且 Node.js ≥ 22 可用（`dsh-bili-scroll --help` 或 `node <包目录>/bin/dsh-bili-scroll.mjs --help` 能运行）。
+1. 已安装本产品，且 Node.js ≥ 22 可用（`cc-bili-scroll --help` 或 `node <包目录>/bin/cc-bili-scroll.mjs --help` 能运行）。
 2. 常驻 daemon 已经在运行，并且运行在**拥有 B 站凭证与 app home 的同一个系统用户**下。
    - 本机回环地址默认是 `127.0.0.1:38473`，MCP 路径 `/mcp`。
    - 远程绑定默认关闭；当前版本只接受回环地址（`127.0.0.1`、`localhost`、`::1`），
@@ -36,14 +36,14 @@ dsh-bili-scroll daemon（唯一常驻服务：调度器、私信监听、Agent C
 在客户端配置里使用下面任意一种等价入口（推荐第一种）：
 
 ```bash
-# 已全局安装（npm install -g dsh-bili-scroll）时
-dsh-bili-scroll mcp-stdio
+# 已全局安装（npm install -g cc-bili-scroll）时
+cc-bili-scroll mcp-stdio
 
 # 从仓库/绝对路径直接调用（不依赖 PATH）
-node /absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs mcp-stdio
+node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
 
 # 也可以直接调用桥接脚本本身
-node /absolute/path/to/dsh-bili-scroll/server/stdio-bridge.mjs
+node /absolute/path/to/cc-bili-scroll/server/stdio-bridge.mjs
 ```
 
 桥接进程读取的环境变量：
@@ -57,8 +57,8 @@ node /absolute/path/to/dsh-bili-scroll/server/stdio-bridge.mjs
 app home 默认位置：
 
 - 项目目录本身（从源码/项目目录部署时）
-- 包位于 `node_modules` 时退回平台数据目录：Linux `$XDG_DATA_HOME/dsh-bili-scroll`
-  （默认 `~/.local/share/dsh-bili-scroll`）；Windows `%LOCALAPPDATA%\dsh-bili-scroll`
+- 包位于 `node_modules` 时退回平台数据目录：Linux `$XDG_DATA_HOME/cc-bili-scroll`
+  （默认 `~/.local/share/cc-bili-scroll`）；Windows `%LOCALAPPDATA%\cc-bili-scroll`
 
 安全约定：
 
@@ -74,10 +74,10 @@ app home 默认位置：
 
 以下示例**只启动 stdio 桥接**，不包含任何密钥或令牌。路径/命令请按本机实际情况替换：
 
-- 如果 `dsh-bili-scroll` 不在客户端进程的 `PATH` 里（尤其是 Windows 任务计划/桌面客户端或使用 nvm 时），
-  请用 `node` 的绝对路径 + `bin/dsh-bili-scroll.mjs` 的绝对路径。
+- 如果 `cc-bili-scroll` 不在客户端进程的 `PATH` 里（尤其是 Windows 任务计划/桌面客户端或使用 nvm 时），
+  请用 `node` 的绝对路径 + `bin/cc-bili-scroll.mjs` 的绝对路径。
 - Windows 路径在 JSON/TOML/YAML 中要转义反斜杠（或使用正斜杠），例如
-  `C:\\Users\\you\\AppData\\Roaming\\npm\\node_modules\\dsh-bili-scroll\\bin\\dsh-bili-scroll.mjs`。
+  `C:\\Users\\you\\AppData\\Roaming\\npm\\node_modules\\cc-bili-scroll\\bin\\cc-bili-scroll.mjs`。
 
 ### Claude Code
 
@@ -85,11 +85,11 @@ app home 默认位置：
 
 ```bash
 # 命令在 PATH 上时
-claude mcp add --scope user --transport stdio dsh-bili-scroll -- dsh-bili-scroll mcp-stdio
+claude mcp add --scope user --transport stdio cc-bili-scroll -- cc-bili-scroll mcp-stdio
 
 # 或用绝对路径调用 node
-claude mcp add --scope user --transport stdio dsh-bili-scroll -- \
-  node /absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs mcp-stdio
+claude mcp add --scope user --transport stdio cc-bili-scroll -- \
+  node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
 ```
 
 项目级 `.mcp.json`（项目根目录；不要提交任何凭据）：
@@ -97,11 +97,11 @@ claude mcp add --scope user --transport stdio dsh-bili-scroll -- \
 ```json
 {
   "mcpServers": {
-    "dsh-bili-scroll": {
+    "cc-bili-scroll": {
       "type": "stdio",
       "command": "node",
       "args": [
-        "/absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs",
+        "/absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs",
         "mcp-stdio"
       ]
     }
@@ -114,11 +114,11 @@ claude mcp add --scope user --transport stdio dsh-bili-scroll -- \
 ```json
 {
   "mcpServers": {
-    "dsh-bili-scroll": {
+    "cc-bili-scroll": {
       "type": "stdio",
       "command": "node",
       "args": [
-        "/absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs",
+        "/absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs",
         "mcp-stdio"
       ],
       "env": {
@@ -137,18 +137,18 @@ Claude Code 在 Windows 上关闭 stdio 服务时会先关闭 stdin，再结束�
 命令行注册：
 
 ```bash
-codex mcp add dsh-bili-scroll -- dsh-bili-scroll mcp-stdio
+codex mcp add cc-bili-scroll -- cc-bili-scroll mcp-stdio
 
 # 或使用绝对路径
-codex mcp add dsh-bili-scroll -- node /absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs mcp-stdio
+codex mcp add cc-bili-scroll -- node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
 ```
 
 编辑 `~/.codex/config.toml`（Windows 为 `C:\Users\<user>\.codex\config.toml`）：
 
 ```toml
-[mcp_servers.dsh-bili-scroll]
+[mcp_servers.cc-bili-scroll]
 command = "node"
-args = ["/absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs", "mcp-stdio"]
+args = ["/absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs", "mcp-stdio"]
 startup_timeout_sec = 20
 # 长操作（如 bili_transcribe_*、bili_search 等）可按需调大单次工具超时
 tool_timeout_sec = 120
@@ -157,7 +157,7 @@ tool_timeout_sec = 120
 只有使用自定义 app home 时才需要下面的表（不要放密钥）：
 
 ```toml
-[mcp_servers.dsh-bili-scroll.env]
+[mcp_servers.cc-bili-scroll.env]
 BILI_DUTY_HOME = "/absolute/path/to/app-home"
 ```
 
@@ -174,21 +174,21 @@ DSH 在这里是普通的 MCP **客户端**，不再安装旧版 DSH 插件。DS
 
 ```yaml
 - insert:
-    - id: mcp-dsh-bili-scroll
+    - id: mcp-cc-bili-scroll
       name: '@deepseek-ai/dsh-mcp-client'
       config:
-        serverName: dsh-bili-scroll
+        serverName: cc-bili-scroll
         transport: stdio
         command: node
-        args: ['/absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs', 'mcp-stdio']
+        args: ['/absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs', 'mcp-stdio']
         toolCallTimeoutMs: 120000
         failOnStartupError: true
 ```
 
-如果 `dsh-bili-scroll` 已在 DSH 进程的 `PATH` 上，也可以写成：
+如果 `cc-bili-scroll` 已在 DSH 进程的 `PATH` 上，也可以写成：
 
 ```yaml
-        command: dsh-bili-scroll
+        command: cc-bili-scroll
         args: ['mcp-stdio']
 ```
 
@@ -202,7 +202,7 @@ DSH 在这里是普通的 MCP **客户端**，不再安装旧版 DSH 插件。DS
 注意：
 
 - `serverName` 必须是全局唯一、符合 `[A-Za-z0-9_-]{1,32}` 的名字；修改它会让工具名命名空间改变，
-  如果 DSH 把工具暴露成 `mcp__dsh-bili-scroll__<rawName>`，已保存的历史工具名也会受影响。
+  如果 DSH 把工具暴露成 `mcp__cc-bili-scroll__<rawName>`，已保存的历史工具名也会受影响。
 - 改完配置后按 DSH 的要求重载配置/重启，并新建一个 Session 再选择该 preset（旧 Session 可能保留旧 generation）。
 - 如果本机使用另一种 MCP 管理界面/插件（例如把多个 server 放在其他配置文件里），填写等价的
   `command`/`args`/`transport: stdio` 即可，不要改成本产品的 HTTP 端点，除非你确实运行了本机 daemon 且使用
@@ -211,9 +211,9 @@ DSH 在这里是普通的 MCP **客户端**，不再安装旧版 DSH 插件。DS
 ### Windows 客户端提示
 
 - 推荐统一写 `command = "C:\\Program Files\\nodejs\\node.exe"`（`where node` 的真实路径）+
-  `args = ["C:\\...\\bin\\dsh-bili-scroll.mjs", "mcp-stdio"]`，不要依赖客户端进程是否继承 shell PATH。
-- 某些客户端对 `.cmd` 垫片支持不一致；如果只能调用 `dsh-bili-scroll.cmd`，可用
-  `cmd /c dsh-bili-scroll mcp-stdio` 作为等价命令（Claude Code 的 Windows 提示同样适用）。
+  `args = ["C:\\...\\bin\\cc-bili-scroll.mjs", "mcp-stdio"]`，不要依赖客户端进程是否继承 shell PATH。
+- 某些客户端对 `.cmd` 垫片支持不一致；如果只能调用 `cc-bili-scroll.cmd`，可用
+  `cmd /c cc-bili-scroll mcp-stdio` 作为等价命令（Claude Code 的 Windows 提示同样适用）。
 - 跨平台修改 daemon 端口时，客户端的 `BILI_DAEMON_URL` 要写成
   `http://127.0.0.1:<port>/mcp`（只允许回环地址）。
 
@@ -223,7 +223,7 @@ DSH 在这里是普通的 MCP **客户端**，不再安装旧版 DSH 插件。DS
 
 - **界面与展示**：工具调用卡片、结构化结果渲染、报告/历史展示由客户端自行决定；旧 DSH 设置页和会话
   tab 不再存在，本产品只通过 MCP 工具暴露配置、报告、任务和状态。
-- **工具命名与发现**：有的客户端给工具加命名空间前缀（如 `mcp__dsh-bili-scroll__bili_status`），
+- **工具命名与发现**：有的客户端给工具加命名空间前缀（如 `mcp__cc-bili-scroll__bili_status`），
   有的按需搜索/延迟加载工具；`tools/list` 返回的原始 `name`/`description`/`inputSchema` 才是稳定契约。
 - **图片呈现**：MCP 结果包含标准 `content` 块（`text` / `image`）以及可选的 `structuredContent`。客户端对 `image`
   块的支持和展示方式不同，可能显示成图片、附件或忽略。`bili_cover`/`bili_frames` 在底层能取到图时

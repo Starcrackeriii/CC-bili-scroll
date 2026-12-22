@@ -43,8 +43,8 @@ try {
   check(pkg.exports && typeof pkg.exports['.'] === 'string' && existsSync(path.join(ROOT, pkg.exports['.'])), 'package.json：exports["."] 指向存在的入口')
   check(Boolean(pkg.exports && pkg.exports['./package.json'] === './package.json'), 'package.json：保留 ./package.json 导出')
   check(!pkg.exports || pkg.exports['./client'] === undefined, 'package.json：不再导出 DSH ./client')
-  const binPath = typeof pkg.bin?.['dsh-bili-scroll'] === 'string' ? pkg.bin['dsh-bili-scroll'] : ''
-  check(binPath && existsSync(path.join(ROOT, binPath)), `package.json：bin dsh-bili-scroll 指向存在的文件（${binPath}）`)
+  const binPath = typeof pkg.bin?.['cc-bili-scroll'] === 'string' ? pkg.bin['cc-bili-scroll'] : ''
+  check(binPath && existsSync(path.join(ROOT, binPath)), `package.json：bin cc-bili-scroll 指向存在的文件（${binPath}）`)
   if (binPath) {
     const stat = statSync(path.join(ROOT, binPath))
     const firstLine = readFileSync(path.join(ROOT, binPath), 'utf8').split('\n')[0]
@@ -105,7 +105,7 @@ try {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
 
-  home = mkdtempSync(path.join(tmpdir(), 'dsh-bili-scroll-selfcheck-'))
+  home = mkdtempSync(path.join(tmpdir(), 'cc-bili-scroll-selfcheck-'))
   const logs = []
   const push = (level) => (...args) => logs.push(`${level}: ${args.map(String).join(' ')}`)
   started = await startDaemon({
@@ -123,7 +123,7 @@ try {
   const transport = new StreamableHTTPClientTransport(new URL(started.endpoint), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   })
-  client = new Client({ name: 'dsh-bili-scroll-selfcheck', version: pkg.version ?? '0.0.0' })
+  client = new Client({ name: 'cc-bili-scroll-selfcheck', version: pkg.version ?? '0.0.0' })
   await client.connect(transport)
   const listed = await client.listTools()
   const names = listed.tools.map((tool) => tool.name)

@@ -288,7 +288,7 @@ test('stdio bridge forwards tool list, calls, structured errors, and image conte
   const parent = new Client({ name: 'parent-agent', version: '0.0.0' })
   try {
     await parent.connect(parentTransport)
-    assert.equal(parent.getServerVersion()?.name, 'dsh-bili-scroll')
+    assert.equal(parent.getServerVersion()?.name, 'cc-bili-scroll')
 
     const list = await parent.listTools()
     assert.deepEqual(list.tools.map((tool) => tool.name), ['echo', 'fail_tool', 'picture'])

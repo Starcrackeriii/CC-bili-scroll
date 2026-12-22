@@ -1,10 +1,10 @@
 # 给 AI 助手看的（本仓库 = 独立 MCP 服务与 CLI）
 
-`dsh-bili-scroll`（中文名「**刷B站**」）不再是 DSH 插件。它是独立产品：
+`cc-bili-scroll`（中文名「**刷B站**」）不再是 DSH 插件。它是独立产品：
 
-- **常驻 daemon**（`dsh-bili-scroll daemon`）拥有调度器、私信监听、内置 Agent Core、状态/任务存储，
+- **常驻 daemon**（`cc-bili-scroll daemon`）拥有调度器、私信监听、内置 Agent Core、状态/任务存储，
   并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌）。
-- **stdio 桥接**（`dsh-bili-scroll mcp-stdio` / `server/stdio-bridge.mjs`）只把 stdio MCP 客户端
+- **stdio 桥接**（`cc-bili-scroll mcp-stdio` / `server/stdio-bridge.mjs`）只把 stdio MCP 客户端
   转发到已运行的 daemon，**不启动调度器**，也不持有任何业务实现。
 - **Codex / DSH / Claude Code 都只是 MCP 客户端**：通过同一个 stdio 桥接接入（见 `docs/mcp-clients.md`）。
   不再有 DSH 设置页、DSH 会话 tab、跟随 DSH 当前模型等 UI/宿主功能。
@@ -26,10 +26,10 @@
    - 可选本地转写：配置 `transcribe: true` + 手动安装 `faster-whisper`、`yt-dlp`、`av>=12,<17`。
      可以装进 `pythonPath` 指向的同一个 venv（例如项目根 `./.venv`；daemon 探测该解释器能否 import
      这三个包判定 `asrInstalled`），或单独建 `<appHome>/.venv-asr`（目录存在即判定已安装）。
-2. **安装**：`npm install -g dsh-bili-scroll`（或从仓库 `npm install` / `npm link`，或直接用
-   `node <包目录>/bin/dsh-bili-scroll.mjs ...`）。可先跑 `dsh-bili-scroll --help` 确认。
+2. **安装**：`npm install -g cc-bili-scroll`（或从仓库 `npm install` / `npm link`，或直接用
+   `node <包目录>/bin/cc-bili-scroll.mjs ...`）。可先跑 `cc-bili-scroll --help` 确认。
 3. **启动常驻服务**：
-   - Linux：按 `docs/service-linux.md` 配置 systemd **用户服务**（`~/.config/systemd/user/dsh-bili-scroll.service`）。
+   - Linux：按 `docs/service-linux.md` 配置 systemd **用户服务**（`~/.config/systemd/user/cc-bili-scroll.service`）。
    - Windows：按 `docs/service-windows.md` 配置**任务计划程序**（登录时启动 + 失败重启）。
      当前**没有** Windows Service 安装器，不要声称支持 `sc.exe`/`New-Service`。
    - 服务必须由**拥有 B 站凭证和 app home 的同一个用户**运行；密钥不能写进 unit/任务参数。
@@ -39,15 +39,15 @@
      默认只接受 HTTPS，HTTP 仅允许回环主机且需显式 `allowInsecureLocalProvider: true`；
      不接受带用户名/密码或查询字符串（`?...`）的 URL。
      密钥进不了 config.json（`bili_config_update` 拒绝密钥字段）。
-   - 最小验证：`dsh-bili-scroll provider check`（只输出字段，不看密钥；退出码 0=已配置 / 1=未配置）、
-     `dsh-bili-scroll diagnose`（脱敏）；或连上 MCP 客户端后调 `bili_status` / `bili_check`。
+   - 最小验证：`cc-bili-scroll provider check`（只输出字段，不看密钥；退出码 0=已配置 / 1=未配置）、
+     `cc-bili-scroll diagnose`（脱敏）；或连上 MCP 客户端后调 `bili_status` / `bili_check`。
 4. **MCP 客户端**：按 `docs/mcp-clients.md` 把 Codex / DSH / Claude Code 指到
-   `dsh-bili-scroll mcp-stdio`（或 `node <包>/bin/dsh-bili-scroll.mjs mcp-stdio`）。
+   `cc-bili-scroll mcp-stdio`（或 `node <包>/bin/cc-bili-scroll.mjs mcp-stdio`）。
    daemon 未运行时桥接会明确失败；客户端断开不影响 daemon 调度；不要让客户端各自拉起 daemon/调度器。
 5. **B 站登录**：让用户通过 MCP `bili_login_start` → 手机扫码（确认时选「记住我 / 长期」）→
    `bili_login_poll` 轮询，直到 `state: "ok"`。凭证只写入 `<appHome>/bili_credential.json`，
    **绝不打印/回显**；可用 `bili_whoami` 验证。
-6. **旧 DSH 数据迁移**（仅旧用户）：`dsh-bili-scroll migrate --preview`（只读）先看冲突/警告，停 daemon 后
+6. **旧 DSH 数据迁移**（仅旧用户）：`cc-bili-scroll migrate --preview`（只读）先看冲突/警告，停 daemon 后
    `--confirm`（冲突目标先备份到 `<target>/.migration-backup/`，原子复制，不删除源目录）。默认来源
    `--source` > `$DSH_HOME/bili-duty` > `~/.dsh/bili-duty`；`--include-logs` 可选但默认不迁日志。
    不迁 venv/缓存/锁/旧会话，也不迁旧 `uid-cache.json`；迁移后重建 venv、设置 `pythonPath`、配置 Provider，
@@ -64,7 +64,7 @@
 
 独立版组合根与入口：
 
-- `bin/dsh-bili-scroll.mjs` —— CLI：`daemon`、`mcp-stdio`、`migrate --preview|--confirm`、`diagnose`、
+- `bin/cc-bili-scroll.mjs` —— CLI：`daemon`、`mcp-stdio`、`migrate --preview|--confirm`、`diagnose`、
   `provider check`、`--help`；显式参数解析、脱敏输出、无 shell 字符串构造。**没有 `status` 子命令**。
 - `server/daemon.mjs` —— 常驻 daemon 组合根：app home、配置、单实例锁、本地令牌、运行时脚本/章程铺放、
   Bilibili Core、Provider/Agent Core/Duty Agent、Automation Service、MCP 工具与回环 Streamable HTTP、
@@ -105,13 +105,13 @@
 
 ```bash
 # CLI
-node bin/dsh-bili-scroll.mjs --help
-node bin/dsh-bili-scroll.mjs daemon
-node bin/dsh-bili-scroll.mjs mcp-stdio
-node bin/dsh-bili-scroll.mjs migrate --preview [--source <dir>] [--include-logs]
-node bin/dsh-bili-scroll.mjs migrate --confirm [--source <dir>] [--include-logs]
-node bin/dsh-bili-scroll.mjs diagnose
-node bin/dsh-bili-scroll.mjs provider check
+node bin/cc-bili-scroll.mjs --help
+node bin/cc-bili-scroll.mjs daemon
+node bin/cc-bili-scroll.mjs mcp-stdio
+node bin/cc-bili-scroll.mjs migrate --preview [--source <dir>] [--include-logs]
+node bin/cc-bili-scroll.mjs migrate --confirm [--source <dir>] [--include-logs]
+node bin/cc-bili-scroll.mjs diagnose
+node bin/cc-bili-scroll.mjs provider check
 
 # 全量测试（当前基线：487 pass / 1 skip；1 个 Windows-only skip 正常）
 npm test

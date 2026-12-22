@@ -74,7 +74,7 @@ test('createMcpServer uses default serverInfo from package metadata', async (t) 
   const server = createMcpServer({ toolDefinitions: echoDefinitions() })
   const client = await connectInMemory(t, server)
 
-  assert.equal(client.getServerVersion()?.name, 'dsh-bili-scroll')
+  assert.equal(client.getServerVersion()?.name, 'cc-bili-scroll')
   assert.equal(client.getServerVersion()?.version, pkg.version)
 })
 

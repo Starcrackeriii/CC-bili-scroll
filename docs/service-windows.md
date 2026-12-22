@@ -1,6 +1,6 @@
 # Windows 常驻服务（任务计划程序 Task Scheduler）
 
-本页把 `dsh-bili-scroll daemon` 配置为 **Windows 任务计划程序（Task Scheduler）** 任务：
+本页把 `cc-bili-scroll daemon` 配置为 **Windows 任务计划程序（Task Scheduler）** 任务：
 在**用户登录时**启动，并在失败时自动重启。
 
 > **说明**：当前版本**没有**提供 Windows Service（`sc.exe create` / `New-Service`）安装器或服务包装器；
@@ -16,17 +16,17 @@
 
 假设：
 
-- 仓库/安装目录：`C:\Users\<user>\dsh-bili-scroll`（或 npm 全局安装位置
-  `C:\Users\<user>\AppData\Roaming\npm\node_modules\dsh-bili-scroll`；下文用 `<PKG_DIR>` 指代）
+- 仓库/安装目录：`C:\Users\<user>\cc-bili-scroll`（或 npm 全局安装位置
+  `C:\Users\<user>\AppData\Roaming\npm\node_modules\cc-bili-scroll`；下文用 `<PKG_DIR>` 指代）
 - Node.js ≥ 22：在 PowerShell/CMD 中执行 `where.exe node` 记下真实路径（下文以
   `C:\Program Files\nodejs\node.exe` 为例）
-- app home 默认就是**项目目录本身**（例如 `C:\Users\<user>\dsh-bili-scroll`；npm 全局安装到
-  `node_modules` 时才退回 `%LOCALAPPDATA%\dsh-bili-scroll`）。可用 `BILI_DUTY_HOME` 显式覆盖
+- app home 默认就是**项目目录本身**（例如 `C:\Users\<user>\cc-bili-scroll`；npm 全局安装到
+  `node_modules` 时才退回 `%LOCALAPPDATA%\cc-bili-scroll`）。可用 `BILI_DUTY_HOME` 显式覆盖
 - 先手动验证一次入口：
 
 ```powershell
 node --version
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" --help
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" --help
 ```
 
 ### 手动安装 Python / uv 依赖（必读）
@@ -36,18 +36,18 @@ node --version
 3.14+ 可能缺少部分依赖的 wheel）：
 
 ```powershell
-$env:APP_HOME = "$env:LOCALAPPDATA\dsh-bili-scroll"
+$env:APP_HOME = "$env:LOCALAPPDATA\cc-bili-scroll"
 New-Item -ItemType Directory -Force $env:APP_HOME | Out-Null
 
 # 方式 A：有 uv（单个 exe；可用 winget/官方安装包安装，或放置一份 uv.exe 并在 PATH 中）
 uv venv --seed --python 3.12 "$env:APP_HOME\.venv"
 uv pip install --python "$env:APP_HOME\.venv\Scripts\python.exe" `
-  -r "C:\Users\<user>\dsh-bili-scroll\vendor\bilibili-mcp\requirements.txt"
+  -r "C:\Users\<user>\cc-bili-scroll\vendor\bilibili-mcp\requirements.txt"
 
 # 方式 B：只有系统 Python
 python -m venv "$env:APP_HOME\.venv"
 & "$env:APP_HOME\.venv\Scripts\python.exe" -m pip install `
-  -r "C:\Users\<user>\dsh-bili-scroll\vendor\bilibili-mcp\requirements.txt"
+  -r "C:\Users\<user>\cc-bili-scroll\vendor\bilibili-mcp\requirements.txt"
 
 # 验证（requirements.txt 包含 bilibili-api-python / aiohttp / mcp<2 / qrcode[pil] / Pillow）
 & "$env:APP_HOME\.venv\Scripts\python.exe" -c "import bilibili_api, mcp, qrcode, PIL; print('imports ok')"
@@ -58,7 +58,7 @@ MCP `bili_config_update` 更新；直接编辑 `config.json` 时内容如下，�
 
 ```json
 {
-  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\dsh-bili-scroll\\.venv\\Scripts\\python.exe"
+  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\cc-bili-scroll\\.venv\\Scripts\\python.exe"
 }
 ```
 
@@ -88,10 +88,10 @@ $env:HF_HUB_DISABLE_XET = "1"
 **预览只读**：
 
 ```powershell
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" `
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" `
   migrate --preview
 # 可选：指定来源、包含白名单日志
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" `
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" `
   migrate --preview --source "D:\old\bili-duty" --include-logs
 ```
 
@@ -100,7 +100,7 @@ $env:HF_HUB_DISABLE_XET = "1"
 
 ```powershell
 # 如任务已创建：先结束任务（见下文“停止”）
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" `
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" `
   migrate --confirm --source "D:\old\bili-duty"
 ```
 
@@ -115,7 +115,7 @@ $env:HF_HUB_DISABLE_XET = "1"
 4. 收紧迁移过来的凭证文件权限（迁移只复制文件，不保证目标 ACL 已收紧）：
 
 ```powershell
-$cred = "$env:LOCALAPPDATA\dsh-bili-scroll\bili_credential.json"
+$cred = "$env:LOCALAPPDATA\cc-bili-scroll\bili_credential.json"
 icacls "$cred" /inheritance:r /grant:r "${env:USERNAME}:F"
 ```
 
@@ -138,8 +138,8 @@ setx BILI_AGENT_API_KEY "replace-with-your-provider-api-key"
 - 设置后重新登录 Windows，或重启任务计划任务（现有终端/资源管理器不会自动刷新环境）。
 - 不要在共享机器上使用；用户环境变量对当前用户的其他进程可读。
 - 清除：`reg delete HKCU\Environment /v BILI_AGENT_API_KEY /f`（或系统属性 → 环境变量界面删除）。
-- 默认 app home 就是项目目录本身（例如 `C:\Users\<user>\dsh-bili-scroll`；只有 npm 安装在
-  `node_modules` 时才退回 `%LOCALAPPDATA%\dsh-bili-scroll`）。如果使用自定义 app home，也可以设置用户环境变量
+- 默认 app home 就是项目目录本身（例如 `C:\Users\<user>\cc-bili-scroll`；只有 npm 安装在
+  `node_modules` 时才退回 `%LOCALAPPDATA%\cc-bili-scroll`）。如果使用自定义 app home，也可以设置用户环境变量
   `BILI_DUTY_HOME`（例如 `setx BILI_DUTY_HOME "D:\bili-scroll-data"`）。
 
 ### 方式 B：受限文件 + 启动包装脚本
@@ -147,7 +147,7 @@ setx BILI_AGENT_API_KEY "replace-with-your-provider-api-key"
 把密钥单独放在只有当前用户可读的文件里，由任务调用的 `.cmd` 包装脚本读入内存后传给 node：
 
 ```powershell
-$secrets = "C:\Users\<user>\dsh-bili-scroll\secrets"
+$secrets = "C:\Users\<user>\cc-bili-scroll\secrets"
 New-Item -ItemType Directory -Force $secrets | Out-Null
 # 目录/文件仅当前用户可访问
 icacls $secrets /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"
@@ -156,17 +156,17 @@ Set-Content -Path "$secrets\provider.key" -Value "replace-with-your-provider-api
 icacls "$secrets\provider.key" /inheritance:r /grant:r "${env:USERNAME}:F"
 ```
 
-在仓库**之外**（例如 `%LOCALAPPDATA%\dsh-bili-scroll\start-daemon.cmd`）创建启动脚本，按需修改路径：
+在仓库**之外**（例如 `%LOCALAPPDATA%\cc-bili-scroll\start-daemon.cmd`）创建启动脚本，按需修改路径：
 
 ```bat
 @echo off
 setlocal
-set "APP_HOME=C:\Users\<user>\dsh-bili-scroll"
+set "APP_HOME=C:\Users\<user>\cc-bili-scroll"
 if exist "%APP_HOME%\secrets\provider.key" (
   set /p BILI_AGENT_API_KEY=<"%APP_HOME%\secrets\provider.key"
 )
-cd /d "C:\Users\<user>\dsh-bili-scroll"
-"C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" daemon >> "%APP_HOME%\daemon.log" 2>&1
+cd /d "C:\Users\<user>\cc-bili-scroll"
+"C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" daemon >> "%APP_HOME%\daemon.log" 2>&1
 exit /b %ERRORLEVEL%
 ```
 
@@ -183,7 +183,7 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
 
 1. 打开 **任务计划程序（Task Scheduler）** → 右侧 **创建任务（Create Task…）**（不要用“创建基本任务”）。
 2. **常规（General）**：
-   - 名称：`dsh-bili-scroll daemon`（或自定）。
+   - 名称：`cc-bili-scroll daemon`（或自定）。
    - 选择 **只在用户登录时运行（Run only when user is logged on）**。
    - 使用运行 daemon 的**同一个用户**；一般不需要“使用最高权限运行”。
 3. **触发器（Triggers）** → **新建（New…）**：
@@ -194,9 +194,9 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
    - 操作：**启动程序（Start a program）**。
    - **程序或脚本**：`C:\Program Files\nodejs\node.exe`（`where.exe node` 的真实路径）。
    - **添加参数**：
-     `"C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" daemon`
-     （如果使用方式 B 的包装脚本，这里改为：程序 `cmd.exe`，参数 `/c "C:\Users\<user>\AppData\Local\dsh-bili-scroll\start-daemon.cmd"`。）
-   - **起始于（可选）**：`C:\Users\<user>\dsh-bili-scroll`。
+     `"C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" daemon`
+     （如果使用方式 B 的包装脚本，这里改为：程序 `cmd.exe`，参数 `/c "C:\Users\<user>\AppData\Local\cc-bili-scroll\start-daemon.cmd"`。）
+   - **起始于（可选）**：`C:\Users\<user>\cc-bili-scroll`。
    - 确定。
 5. **设置（Settings）**：
    - 勾选 **“如果任务失败，按以下频率重新启动”**：例如每 **1 分钟**，尝试 **3** 次
@@ -266,7 +266,7 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
 - 手动启动：任务计划程序右键任务 → **运行**，或：
 
 ```powershell
-schtasks.exe /Run /TN "dsh-bili-scroll daemon"
+schtasks.exe /Run /TN "cc-bili-scroll daemon"
 ```
 
 **停止**
@@ -274,13 +274,13 @@ schtasks.exe /Run /TN "dsh-bili-scroll daemon"
 - 任务计划程序右键任务 → **结束（End）**，或：
 
 ```powershell
-schtasks.exe /End /TN "dsh-bili-scroll daemon"
+schtasks.exe /End /TN "cc-bili-scroll daemon"
 ```
 
 - 任务计划程序的“结束”（或 `schtasks /End`）会终止任务进程，属于**强制停止**，可能来不及走
   daemon 的优雅停止流程（停止调度、协作取消在途任务、关闭 HTTP/Python 子进程、释放锁）。
   请尽量避免在公开评论或私信发送途中结束任务；如要测试优雅停止，可在前台终端运行
-  `node ...\bin\dsh-bili-scroll.mjs daemon`，用 `Ctrl+C` 触发 `SIGINT` 优雅停止。
+  `node ...\bin\cc-bili-scroll.mjs daemon`，用 `Ctrl+C` 触发 `SIGINT` 优雅停止。
 - ⚠️ **使用方式 B 的 `cmd.exe /c start-daemon.cmd` 包装脚本时**：任务计划程序“结束”任务可能只结束
   `cmd.exe`，而它启动的 `node.exe` 子进程可能继续存活（成为孤儿进程，仍持有服务锁）。此时 daemon
   仍在运行，下一次启动会因锁被活进程持有而报 `another daemon is already running`，**不会**被当成
@@ -288,11 +288,11 @@ schtasks.exe /End /TN "dsh-bili-scroll daemon"
 
   ```powershell
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-    Where-Object { $_.CommandLine -like '*dsh-bili-scroll.mjs*daemon*' } |
+    Where-Object { $_.CommandLine -like '*cc-bili-scroll.mjs*daemon*' } |
     Select-Object ProcessId, CommandLine
   # 确认只命中本 daemon 后，按 PID 结束（不要盲目 taskkill /IM node.exe，可能杀掉别的 Node 进程）
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-    Where-Object { $_.CommandLine -like '*dsh-bili-scroll.mjs*daemon*' } |
+    Where-Object { $_.CommandLine -like '*cc-bili-scroll.mjs*daemon*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId }
   # 或：taskkill /PID <PID> /T /F
   ```
@@ -308,13 +308,13 @@ CLI **没有** `status` 子命令；查看方式：
 
 ```powershell
 # 任务计划程序里看状态（正在运行）
-schtasks.exe /Query /TN "dsh-bili-scroll daemon" /V /FO LIST
+schtasks.exe /Query /TN "cc-bili-scroll daemon" /V /FO LIST
 
 # 脱敏诊断（版本、Provider 状态、config 脱敏视图、自动化、最近任务、duty.log 尾部等）
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" diagnose
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" diagnose
 
 # Provider 检查：只输出 configured/baseUrl/model/supportsImages；退出码 0=已配置，1=未配置
-& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\dsh-bili-scroll\bin\dsh-bili-scroll.mjs" provider check
+& "C:\Program Files\nodejs\node.exe" "C:\Users\<user>\cc-bili-scroll\bin\cc-bili-scroll.mjs" provider check
 ```
 
 通过 MCP 客户端：`bili_status`（服务/Provider/自动化/最近任务）、`bili_check`（逐项检查）、
@@ -325,7 +325,7 @@ schtasks.exe /Query /TN "dsh-bili-scroll daemon" /V /FO LIST
 
 - 任务计划程序：**历史记录（History）**（如未启用，在右侧“启用所有任务历史记录”）可看任务启动/退出码。
 - 直接运行 `node.exe` 时 stdout/stderr 不会自动落盘；CLI logger 把脱敏日志写到 stderr。
-  如需要文件日志，使用第 2 节方式 B 的包装脚本重定向到 `%LOCALAPPDATA%\dsh-bili-scroll\daemon.log`。
+  如需要文件日志，使用第 2 节方式 B 的包装脚本重定向到 `%LOCALAPPDATA%\cc-bili-scroll\daemon.log`。
 - CLI `diagnose` / MCP `bili_diagnose` 会显示脱敏诊断和（若存在）`<appHome>\duty.log` 尾部。
   日志、诊断、状态均不会输出令牌、API key、B 站凭证或私信正文。
 
@@ -336,7 +336,7 @@ schtasks.exe /Query /TN "dsh-bili-scroll daemon" /V /FO LIST
 - stdio 桥接只连接本机回环端点并使用 `<appHome>\secrets\local-token` 的 bearer 令牌；不要把令牌写进
   客户端配置或任务参数。
 - `BILI_AGENT_API_KEY` 只放在用户环境变量或受限文件中；任务计划程序参数/仓库/README 示例中不得出现真实密钥。
-- 任务以凭证所有者本人运行；`%LOCALAPPDATA%\dsh-bili-scroll\secrets`、`provider.key`、
+- 任务以凭证所有者本人运行；`%LOCALAPPDATA%\cc-bili-scroll\secrets`、`provider.key`、
   `bili_credential.json` 应仅当前用户可读（`icacls` 收紧继承）。
 - 公开评论默认关闭（`autoComment=false`、`mentionName` 为空、`dmMode="only"`）；私信只响应账号主人；
   所有写操作由服务端闸门、配置开关、目标校验与去重/额度限制，不依赖客户端审批 UI。

@@ -1,4 +1,4 @@
-# dsh-bili-scroll ｜ 刷B站（独立 MCP 服务）
+# cc-bili-scroll ｜ 刷B站（独立 MCP 服务）
 
 > **每天替你刷一轮 B 站** —— 它自己搜、**读字幕原文**判断、把值得的写成报告，特别值得的会留一条评论 **@ 你**。
 > **你收到的每一条 @，都是它先筛过一遍的。**
@@ -29,8 +29,8 @@
 
 | 你想做什么 | 需要什么 | 看哪份文档 |
 |---|---|---|
-| 让 Codex / DSH / Claude Code 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `dsh-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
-| 让刷B站每天自动跑、监听了主人私信 | 把 `dsh-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
+| 让 Codex / DSH / Claude Code 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
+| 让刷B站每天自动跑、监听了主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
 
 > `mcp-stdio` **只做桥接**，不会启动调度器、私信监听或后台任务。daemon 不在运行时，客户端会收到明确的
 > 连接失败，自动任务也不会运行。反过来，客户端全部断开不会影响 daemon 继续调度。
@@ -50,29 +50,29 @@
   [service-windows.md](docs/service-windows.md)
 
 ```bash
-# 从 npm 全局安装（发布包名 dsh-bili-scroll，独立 MCP 服务包），提供 dsh-bili-scroll 命令
+# 从 npm 全局安装（发布包名 cc-bili-scroll，独立 MCP 服务包），提供 cc-bili-scroll 命令
 # 若 npm 上的版本尚未更新到本独立版，请改用下面的源码安装方式
-npm install -g dsh-bili-scroll
+npm install -g cc-bili-scroll
 
 # 或从本仓库安装/使用
-git clone https://github.com/c1overzz/dsh-bili-scroll.git
-cd dsh-bili-scroll
+git clone https://github.com/Starcrackeriii/CC-bili-scroll.git
+cd cc-bili-scroll
 npm install
-npm link                      # 可选：让 dsh-bili-scroll 命令进入 PATH
-node bin/dsh-bili-scroll.mjs --help
+npm link                      # 可选：让 cc-bili-scroll 命令进入 PATH
+node bin/cc-bili-scroll.mjs --help
 ```
 
-安装后可用 `dsh-bili-scroll --help` 查看以下命令（若未做全局链接，则用
-`node /绝对路径/dsh-bili-scroll/bin/dsh-bili-scroll.mjs ...` 等价调用）：
+安装后可用 `cc-bili-scroll --help` 查看以下命令（若未做全局链接，则用
+`node /绝对路径/cc-bili-scroll/bin/cc-bili-scroll.mjs ...` 等价调用）：
 
 ```text
-dsh-bili-scroll daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
-dsh-bili-scroll mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
-dsh-bili-scroll migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
-dsh-bili-scroll migrate --confirm         确认并执行迁移（冲突目标先备份）
-dsh-bili-scroll diagnose                  输出脱敏诊断信息
-dsh-bili-scroll provider check            检查 Provider 配置（只报字段，不打印密钥）
-dsh-bili-scroll --help                    显示帮助
+cc-bili-scroll daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
+cc-bili-scroll mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
+cc-bili-scroll migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
+cc-bili-scroll migrate --confirm         确认并执行迁移（冲突目标先备份）
+cc-bili-scroll diagnose                  输出脱敏诊断信息
+cc-bili-scroll provider check            检查 Provider 配置（只报字段，不打印密钥）
+cc-bili-scroll --help                    显示帮助
 ```
 
 也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并用临时
@@ -95,15 +95,15 @@ app home 默认位置：
 
 - **项目目录本身**（从源码/项目目录部署时；`config.json`、凭证、`state/`、`out/`、`.hf-cache/` 等都在项目根）
 - 仅当包位于 `node_modules`（npm 全局安装，包目录不应写用户数据）时才退回平台数据目录：
-  Linux `$XDG_DATA_HOME/dsh-bili-scroll`（默认 `~/.local/share/dsh-bili-scroll`）；
-  Windows `%LOCALAPPDATA%\dsh-bili-scroll`
+  Linux `$XDG_DATA_HOME/cc-bili-scroll`（默认 `~/.local/share/cc-bili-scroll`）；
+  Windows `%LOCALAPPDATA%\cc-bili-scroll`
 - 可用环境变量 `BILI_DUTY_HOME` 覆盖（daemon、桥接进程、CLI 必须指向同一个目录）
 
 ### Linux / 通用命令
 
 ```bash
-export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/dsh-bili-scroll}"
-export PKG_DIR="/absolute/path/to/dsh-bili-scroll"   # 仓库目录或 npm 全局包目录
+export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/cc-bili-scroll}"
+export PKG_DIR="/absolute/path/to/cc-bili-scroll"   # 仓库目录或 npm 全局包目录
 mkdir -p "$APP_HOME"
 
 # 方式 A：有 uv（推荐；可以 --python 3.12）
@@ -121,8 +121,8 @@ python3 -m venv "$APP_HOME/.venv"
 ### Windows 命令（PowerShell）
 
 ```powershell
-$env:APP_HOME = "$env:LOCALAPPDATA\dsh-bili-scroll"
-$env:PKG_DIR  = "C:\Users\<user>\dsh-bili-scroll"   # 或 npm 全局包目录
+$env:APP_HOME = "$env:LOCALAPPDATA\cc-bili-scroll"
+$env:PKG_DIR  = "C:\Users\<user>\cc-bili-scroll"   # 或 npm 全局包目录
 New-Item -ItemType Directory -Force $env:APP_HOME | Out-Null
 
 # 方式 A：有 uv
@@ -145,13 +145,13 @@ python -m venv "$env:APP_HOME\.venv"
 
 ```json
 {
-  "pythonPath": "/home/<user>/.local/share/dsh-bili-scroll/.venv/bin/python"
+  "pythonPath": "/home/<user>/.local/share/cc-bili-scroll/.venv/bin/python"
 }
 ```
 
 ```json
 {
-  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\dsh-bili-scroll\\.venv\\Scripts\\python.exe"
+  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\cc-bili-scroll\\.venv\\Scripts\\python.exe"
 }
 ```
 
@@ -160,7 +160,7 @@ python -m venv "$env:APP_HOME\.venv"
 ```json
 {
   "patch": {
-    "pythonPath": "/home/<user>/.local/share/dsh-bili-scroll/.venv/bin/python"
+    "pythonPath": "/home/<user>/.local/share/cc-bili-scroll/.venv/bin/python"
   }
 }
 ```
@@ -219,7 +219,7 @@ daemon 运行后调用 MCP 工具：
   **不会安装或启动安装**。依赖缺失时请回到本节手动安装。
 - `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
   附带 daemon 状态与任务存储可读性。
-- `bili_diagnose` / CLI `dsh-bili-scroll diagnose`：输出脱敏诊断信息。
+- `bili_diagnose` / CLI `cc-bili-scroll diagnose`：输出脱敏诊断信息。
 
 ### 用项目根 `.env` 配置 Provider（推荐）
 
@@ -236,22 +236,22 @@ BILI_PROVIDER_SUPPORTS_IMAGES=true
 - 环境变量里的 `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES`
   会覆盖 `config.json` 里对应的 `providerBaseUrl` / `providerModel` / `providerSupportsImages`；
 - `BILI_AGENT_API_KEY` 仍然只从环境变量（或这个 `.env`）读取，绝不写入 `config.json`、日志或仓库；
-- 重启 daemon 后生效：`node bin/dsh-bili-scroll.mjs daemon`（无需再手动 `export`）。
+- 重启 daemon 后生效：`node bin/cc-bili-scroll.mjs daemon`（无需再手动 `export`）。
 
 ## 启动常驻 daemon
 
 最小前台启动（适合先验证配置）：
 
 ```bash
-BILI_AGENT_API_KEY="your-provider-key" dsh-bili-scroll daemon
+BILI_AGENT_API_KEY="your-provider-key" cc-bili-scroll daemon
 # 或（未全局链接时）
-BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/dsh-bili-scroll/bin/dsh-bili-scroll.mjs daemon
+BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs daemon
 ```
 
 启动成功后会打印 endpoint 与脱敏 setup hints，例如：
 
 ```text
-dsh-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
+cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 ```
 
 - daemon 先获取单实例锁（同一 app home 只允许一个实例；重复启动会明确失败）、生成本地令牌、铺运行时脚本与
@@ -261,8 +261,8 @@ dsh-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
   客户端桥接的目标端点用 `BILI_DAEMON_URL`（默认 `http://127.0.0.1:38473/mcp`）。
 - 前台运行时 `Ctrl+C`（SIGINT）或 SIGTERM 会优雅停止：停止接受新工作、协作取消并排空在途任务
   （未完成活动任务落为 `cancelled`，不伪造完成）、关闭 HTTP 与 Python 子进程、释放服务锁后退出 0。
-- **没有 `dsh-bili-scroll status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
-  `bili_diagnose` 或 CLI `dsh-bili-scroll diagnose`、`dsh-bili-scroll provider check` 查看。
+- **没有 `cc-bili-scroll status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
+  `bili_diagnose` 或 CLI `cc-bili-scroll diagnose`、`cc-bili-scroll provider check` 查看。
 - 日志（CLI logger）写到 stderr 且自动脱敏；`diagnose` 可包含 `duty.log` 尾部（若存在）并遮蔽私信与凭证。
   常驻部署请用系统服务管理器收集日志并设置自动重启：
   - Linux：[docs/service-linux.md](docs/service-linux.md)（systemd 用户服务，密钥放权限 600 的 EnvironmentFile）
@@ -272,7 +272,7 @@ dsh-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 ## B 站登录
 
 登录通过 MCP 工具完成（先启动 daemon，再按 [docs/mcp-clients.md](docs/mcp-clients.md) 把客户端接到
-`dsh-bili-scroll mcp-stdio`）：
+`cc-bili-scroll mcp-stdio`）：
 
 1. 调用 `bili_login_start`：返回二维码 `key` 与登录 `url`（若登录服务支持还会附带 `qr` 图片）。
 2. 用手机 B 站 App 扫码/打开链接并确认 —— **确认时选「记住我 / 长期」**（选 24 小时明天就得重扫）。
@@ -327,7 +327,7 @@ dsh-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 检查配置（只打印字段，不打印 key；退出码 0 = 已配置，1 = 未配置）：
 
 ```bash
-dsh-bili-scroll provider check
+cc-bili-scroll provider check
 # 输出示例：
 # {
 #   "configured": true,
@@ -337,7 +337,7 @@ dsh-bili-scroll provider check
 # }
 ```
 
-例如在 Linux systemd 服务中，`BILI_AGENT_API_KEY` 放在 `~/.config/dsh-bili-scroll/env`（`chmod 600`），
+例如在 Linux systemd 服务中，`BILI_AGENT_API_KEY` 放在 `~/.config/cc-bili-scroll/env`（`chmod 600`），
 详见 [docs/service-linux.md](docs/service-linux.md)；Windows 可用用户环境变量或受限文件，详见
 [docs/service-windows.md](docs/service-windows.md)。
 
@@ -396,13 +396,13 @@ app home（默认位置见上）里主要包括：
 
 ```bash
 # 1. 只读预览：不创建目录、不写文件，不输出文件内容
-dsh-bili-scroll migrate --preview
-dsh-bili-scroll migrate --preview --source "/path/to/old/bili-duty"
-dsh-bili-scroll migrate --preview --include-logs   # 可选：同时迁移白名单日志
+cc-bili-scroll migrate --preview
+cc-bili-scroll migrate --preview --source "/path/to/old/bili-duty"
+cc-bili-scroll migrate --preview --include-logs   # 可选：同时迁移白名单日志
 
 # 2. 先停止旧 DSH 插件或正在运行的 daemon，再确认迁移
-dsh-bili-scroll migrate --confirm
-dsh-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
+cc-bili-scroll migrate --confirm
+cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 ```
 
 - **预览输出**包含 `source:`、`target:`、`migrate preview`、`files: N`、每个文件的动作
@@ -499,13 +499,13 @@ MIT。保留仓库根目录 [LICENSE](LICENSE) 的版权行和 MIT 正文即可�
 ## 交流与反馈
 
 - 遇到安装、配置、报错问题可以先在交流群问：**QQ 群 [removed-original-group-id]**。
-- 确认像 bug（可复现、有报错原文）欢迎开 [Issue](https://github.com/c1overzz/dsh-bili-scroll/issues/new)：
+- 确认像 bug（可复现、有报错原文）欢迎开 [Issue](https://github.com/Starcrackeriii/CC-bili-scroll/issues/new)：
   请带上 **版本（`bili_status` / `diagnose` 里的 version）**、**系统（Linux/Windows）**、
-  **部署方式（daemon + 哪个 MCP 客户端）**、**报错原文或 `dsh-bili-scroll diagnose` 的脱敏输出**。
+  **部署方式（daemon + 哪个 MCP 客户端）**、**报错原文或 `cc-bili-scroll diagnose` 的脱敏输出**。
   不要把原始 `config.json`、环境文件、令牌或凭证贴到 issue。
 - **想改进它**：欢迎 PR；请一件事一个 PR，方便独立合并与回滚。
 - **二次分发 / 二创**：本仓库是 MIT，允许改、允许再发、允许商用，保留 `LICENSE` 版权行与 MIT 正文即可；
-  提一句「基于 dsh-bili-scroll 改的」更好。第三方代码与署名见 [NOTICE.md](NOTICE.md)。
+  提一句「基于 cc-bili-scroll 改的」更好。第三方代码与署名见 [NOTICE.md](NOTICE.md)。
 - **演示视频**：<https://www.bilibili.com/video/[removed-original-demo]/>
 
 *反馈请不要去打扰素材作者（上善 / ZipZipPipe 等），他们只管角色形象，不管这个项目。*

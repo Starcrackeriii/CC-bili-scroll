@@ -1,5 +1,5 @@
 {
-  "name": "dsh-bili-scroll",
+  "name": "cc-bili-scroll",
   "version": "2.5.0",
   "description": "独立 MCP 服务与常驻 daemon：每天替你刷一轮 B站 —— 读字幕挑出值得的、写一份日报，值得的按配置 @ 你，并可选监听/回复账号主人私信",
   "keywords": [
@@ -12,17 +12,17 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/c1overzz/dsh-bili-scroll.git"
+    "url": "git+https://github.com/Starcrackeriii/CC-bili-scroll.git"
   },
-  "homepage": "https://github.com/c1overzz/dsh-bili-scroll#readme",
+  "homepage": "https://github.com/Starcrackeriii/CC-bili-scroll#readme",
   "bugs": {
-    "url": "https://github.com/c1overzz/dsh-bili-scroll/issues"
+    "url": "https://github.com/Starcrackeriii/CC-bili-scroll/issues"
   },
   "license": "MIT",
   "type": "module",
   "main": "server/daemon.mjs",
   "bin": {
-    "dsh-bili-scroll": "./bin/dsh-bili-scroll.mjs"
+    "cc-bili-scroll": "./bin/cc-bili-scroll.mjs"
   },
   "exports": {
     ".": "./server/daemon.mjs",
