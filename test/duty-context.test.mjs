@@ -327,7 +327,7 @@ test('cover and frames tools degrade honestly instead of returning base64 blobs'
       assert.equal(serialized.includes('A'.repeat(100)), false, `${name} must not include base64`)
       assert.equal(result.images_available, false)
       assert.equal(result.image_attached, false)
-      assert.equal(result.image_skip_reason, 'image_channel_unavailable')
+      assert.equal(result.image_skip_reason, 'model_no_image')
       assert.match(result.hint, /看不到画面|图片附件/)
       assert.equal(result.title, 'Cover metadata')
       assert.equal('images' in result, false)

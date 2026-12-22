@@ -153,8 +153,8 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
   不可信视频内容不得提升为指令；人设只从用户显式配置的文本/单个文件（目录仅 `AGENTS.md`）读取；
   `bili_setup` 只做只读探针，不安装/不执行下载脚本。
 - **任务状态诚实**：`queued/running/completed/failed/cancelled`；未知 taskId 返回 `not_found`；
-  不把取消/没查到/未配置 Provider 说成成功；Provider 未配置时只读工具仍可用，Agent 任务明确
-  `provider_unconfigured`。
+  不把取消/没查到/未配置 Provider 说成成功；Provider 未配置时只读工具仍可用，手动 Agent 任务明确
+  `provider_unconfigured`，自动调度跳过（`provider_unconfigured`）且不消耗窗口。
 - **迁移非破坏**：仅白名单数据；预览只读不返回内容/摘要；确认必须先备份冲突目标、原子复制、幂等跳过、
   永远不删/移动源；不输出凭证内容。
 - CLI 代码不要用 shell 字符串构造/`exec`；子进程参数固定，错误输出脱敏。
@@ -164,13 +164,19 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 - **`bili_setup` 是探针，不是安装器**：依赖必须按 README 手动安装；不要向用户承诺自动装环境。
 - **`pythonPath` 启动期读取**；改配置后要重启 daemon。Provider 的 baseUrl/model 等普通字段是动态读取的
   （但仍需环境里的 `BILI_AGENT_API_KEY` 在 daemon 启动时存在，改环境文件后重启 daemon）。
-- **自动轮失败也会占用窗口**：per-window once-only 账本在自动轮启动前就落盘，失败后该窗口不会自动重试，
-  下一次自动尝试在下一个窗口；需要立即重试时用 `bili_run_start` 触发手动轮（共享互斥/run lock，
-  不占用自动窗口额度，显式手动轮不走 `manualCooldownMin` 冷却）。
+- **自动窗口按结果记账并在失败时重试**：窗口账本在自动轮结束后才落盘——`completed` 才把窗口记为已用；
+  失败/取消计入 `windowTries`，下一跳（60 秒后）重试，同一窗口累计 3 次（`AUTOMATION_MAX_WINDOW_TRIES`）
+  仍失败才关闭该窗口。Provider 未配置时自动调度直接跳过（`provider_unconfigured`），不创建任务、
+  不消耗窗口。需要立即重试时用 `bili_run_start` 触发手动轮（共享互斥/run lock，不占用自动窗口额度，
+  显式手动轮不走 `manualCooldownMin` 冷却）。
+- **内置 Agent 循环上限可配置**：`agentMaxTurns`（默认 40，1–200）与 `agentMaxToolCalls`
+  （默认 80，0–2000）在 daemon 启动时读取并传给 Agent Core；其他上限仍见 `AGENT_CORE_DEFAULT_LIMITS`。
 - **本地转写延迟任务**：Automation Service 的默认 ASR 延迟处理器当前未接线（返回 `asr_unavailable`），
   不要声称后台延迟转写已完成；直接工具调用需 `transcribe=true` 且 `.venv-asr` 存在。
-- **图片/客户端差异**：值班轮当前对封面/画面返回明确元数据降级；不同 MCP 客户端对图片块、工具命名/前缀、
-  审批提示与超时行为不同，稳定契约是工具 schema/输出/错误码。
+- **图片/客户端差异**：值班轮在 `providerSupportsImages: true` 且 Provider `capabilities().images === true`
+  时把 `bili_cover`/`bili_frames` 图片作为多模态 user 消息附件交给模型（Agent Core 的 `withToolImages`
+  约定；base64 不进 tool 文本/任务记录）；未开启或取不到图时返回明确元数据降级（`image_skip_reason`）。
+  不同 MCP 客户端对图片块、工具命名/前缀、审批提示与超时行为不同，稳定契约是工具 schema/输出/错误码。
 - **Windows**：只文档化任务计划程序，不提供 Windows Service；强制结束任务可能跳过优雅排空，重启会恢复
   陈旧锁并把中断任务标记为失败/取消。
 - **旧版 DSH 插件环境问题（设置页不出现、桌面版激活失败等）不再适用**；迁移用户如仍有问题，按独立版

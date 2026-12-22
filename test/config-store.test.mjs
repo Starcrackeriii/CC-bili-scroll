@@ -60,6 +60,8 @@ const EXPECTED_DEFAULTS = {
   providerSupportsImages: false,
   allowInsecureLocalProvider: false,
   runTimeoutMinutes: 20,
+  agentMaxTurns: 40,
+  agentMaxToolCalls: 80,
 }
 
 test('DEFAULT_CONFIG 包含全部用户选项和独立版新增字段', () => {
@@ -160,6 +162,8 @@ test('数字上下界与合法枚举', () => {
     searchPages: 0,
     fetchPerRound: 0,
     runTimeoutMinutes: 0,
+    agentMaxTurns: 0,
+    agentMaxToolCalls: -1,
   })
   assert.equal(low.perDay, 0)
   assert.equal(low.commentPerRound, 0)
@@ -174,6 +178,8 @@ test('数字上下界与合法枚举', () => {
   assert.equal(low.searchPages, 1)
   assert.equal(low.fetchPerRound, 1)
   assert.equal(low.runTimeoutMinutes, 1)
+  assert.equal(low.agentMaxTurns, 1)
+  assert.equal(low.agentMaxToolCalls, 0)
 
   const high = normalizeConfig({
     perDay: 999,
@@ -189,6 +195,8 @@ test('数字上下界与合法枚举', () => {
     searchPages: 999,
     fetchPerRound: 999,
     runTimeoutMinutes: 999,
+    agentMaxTurns: 9999,
+    agentMaxToolCalls: 9999,
   })
   assert.equal(high.perDay, 50)
   assert.equal(high.commentPerRound, 20)
@@ -203,6 +211,8 @@ test('数字上下界与合法枚举', () => {
   assert.equal(high.searchPages, 20)
   assert.equal(high.fetchPerRound, 50)
   assert.equal(high.runTimeoutMinutes, 120)
+  assert.equal(high.agentMaxTurns, 200)
+  assert.equal(high.agentMaxToolCalls, 2000)
 
   for (const level of ['full', 'brief', 'off']) {
     assert.equal(normalizeConfig({ reportLevel: level }).reportLevel, level)

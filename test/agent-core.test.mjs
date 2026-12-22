@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createAgentCore, AGENT_CORE_DEFAULT_LIMITS } from '../lib/agent-core.mjs'
+import { createAgentCore, AGENT_CORE_DEFAULT_LIMITS, withToolImages } from '../lib/agent-core.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 import { ProviderError } from '../lib/provider/openai-compatible.mjs'
 
@@ -846,4 +846,64 @@ test('per-run tools replace the base registry, stay allowlisted, and completionC
   )
   assert.equal(invalid.taskStore.get(invalid.taskId).state, 'queued')
   assert.equal(invalid.calls.length, 0)
+})
+
+test('tool image attachments are sent as a follow-up user message, not inside tool result text', async (t) => {
+  const look = toolDef('look', {
+    execute: async () => withToolImages(
+      { ok: true, bvid: 'BV1aaaaaaaaa', image_attached: true, image_count: 2 },
+      [
+        { data: 'aGVsbG8=', mimeType: 'image/png' },
+        { data: 'd29ybGQ=', mimeType: 'image/jpeg' },
+      ],
+    ),
+  })
+  const f = setup(t, {
+    tools: [look],
+    script: [
+      toolResponse([{ id: 'c1', name: 'look', arguments: {} }], { usage: usage(2, 1) }),
+      textResponse('saw the frames', usage(5, 2)),
+    ],
+  })
+  const result = await f.core.run({ taskId: f.taskId, messages: USER_MESSAGES, allowedTools: ['look'] })
+  assert.equal(result.state, 'completed')
+  assert.equal(result.summary, 'saw the frames')
+
+  const second = f.calls[1].messages
+  assert.equal(second.length, USER_MESSAGES.length + 3)
+  assert.deepEqual(second[3], {
+    role: 'tool',
+    toolCallId: 'c1',
+    content: { ok: true, bvid: 'BV1aaaaaaaaa', image_attached: true, image_count: 2 },
+  })
+  assert.equal(JSON.stringify(second[3]).includes('aGVsbG8='), false)
+  assert.equal(second[4].role, 'user')
+  assert.ok(Array.isArray(second[4].content))
+  assert.equal(second[4].content[0].type, 'text')
+  assert.match(second[4].content[0].text, /look/)
+  assert.deepEqual(second[4].content.slice(1), [
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,d29ybGQ=' } },
+  ])
+  const task = f.taskStore.get(f.taskId)
+  assert.equal(JSON.stringify(task).includes('aGVsbG8='), false)
+})
+
+test('tool image attachments with invalid data fail the task cleanly', async (t) => {
+  for (const bad of [
+    'not-an-array',
+    [null],
+    [{ data: '', mimeType: 'image/png' }],
+    [{ data: 'aGVsbG8=', mimeType: 'text/html' }],
+    [{ data: 'not base64!', mimeType: 'image/png' }],
+  ]) {
+    const look = toolDef('look', { execute: async () => withToolImages({ ok: true }, bad) })
+    const f = setup(t, {
+      tools: [look],
+      script: [toolResponse([{ id: 'c1', name: 'look', arguments: {} }])],
+    })
+    const result = await f.core.run({ taskId: f.taskId, messages: USER_MESSAGES, allowedTools: ['look'] })
+    assert.equal(result.state, 'failed', JSON.stringify(bad))
+    assert.equal(result.error.code, 'tool_result_invalid')
+  }
 })

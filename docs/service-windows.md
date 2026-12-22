@@ -254,8 +254,8 @@ stderr/stdout（CLI logger 本身已脱敏，但仍请勿把日志原样公开�
    - 密钥（`apiKey`/`token`/`BILI_AGENT_API_KEY`）不能写进 `config.json`，`bili_config_update` 会拒绝。
    - `BILI_AGENT_API_KEY` 通过第 2 节的用户环境变量或受限文件提供；修改后需要重新启动 daemon 任务，
      使新环境生效。
-   - Provider 未配置时 daemon 仍能启动，只读 MCP 工具正常；手动轮/自动轮任务会明确以
-     `provider_unconfigured` 失败，不会假装成功。
+   - Provider 未配置时 daemon 仍能启动，只读 MCP 工具正常；手动轮任务会明确以
+     `provider_unconfigured` 失败；自动调度直接跳过（`provider_unconfigured`），不创建任务、不消耗窗口。
 
 ## 5. 启动、停止、状态与日志
 

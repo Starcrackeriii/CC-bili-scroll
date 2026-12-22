@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createDutyAgent } from '../lib/duty-agent.mjs'
+import { TOOL_RESULT_IMAGES } from '../lib/agent-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 import { buildDutyMessages } from '../lib/duty-prompt.mjs'
@@ -54,7 +55,7 @@ test('prompt never includes persona source paths', () => {
   assert.doesNotMatch(text, /secret\/persona\.md/)
 })
 
-function fixture({ cfg = config, responses = [], asrInstalled = false } = {}) {
+function fixture({ cfg = config, responses = [], asrInstalled = false, imageSupport = null, rawResults = null } = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-agent-test-'))
   let id = 1
   const taskStore = createTaskStore({ appHome, idFactory: () => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}` })
@@ -69,10 +70,18 @@ function fixture({ cfg = config, responses = [], asrInstalled = false } = {}) {
   }
   const bilibiliCore = {
     call: async (name, args) => ({ name, args }),
-    callRaw: async (name, args) => ({ json: { name, args }, images: [] }),
+    callRaw: async (name, args) => (rawResults && rawResults[name]) || { json: { name, args }, images: [] },
   }
   const configStore = { get: () => ({ ...cfg, asrInstalled }) }
-  const duty = createDutyAgent({ agentCore, bilibiliCore, stateStore, configStore, taskStore, clock: () => new Date('2026-11-07T12:00:00.000Z') })
+  const duty = createDutyAgent({
+    agentCore,
+    bilibiliCore,
+    stateStore,
+    configStore,
+    taskStore,
+    clock: () => new Date('2026-11-07T12:00:00.000Z'),
+    ...(imageSupport === null ? {} : { imageSupport }),
+  })
   return { appHome, duty, taskStore, stateStore, calls, cleanup: () => rmSync(appHome, { recursive: true, force: true }) }
 }
 
@@ -132,4 +141,70 @@ test('runDuty persists only safe task metadata and returns a bounded result refe
     assert.equal(f.calls.length, 1)
     assert.equal(f.calls[0].messages.some((message) => /duty_report_append/.test(message.content)), true)
   } finally { f.cleanup() }
+})
+
+test('bili_cover / bili_frames attach images when the Provider accepts image input', async () => {
+  const BV = 'BV1aaaaaaaaa'
+  const images = [
+    { data: 'aGVsbG8=', mimeType: 'image/png' },
+    { data: 'd29ybGQ=', mimeType: 'image/jpeg' },
+  ]
+  const f = fixture({
+    imageSupport: () => true,
+    rawResults: {
+      bili_cover: { json: { ok: true, bvid: BV, title: 'cover meta' }, images: [images[0]] },
+      bili_frames: { json: { ok: true, bvid: BV, frames: 2 }, images },
+    },
+  })
+  try {
+    const tools = f.duty.toolsForRun(config)
+    const cover = tools.find((t) => t.name === 'bili_cover')
+    const frames = tools.find((t) => t.name === 'bili_frames')
+
+    const coverResult = await cover.execute({ bvid: BV }, { taskId: 't-cover' })
+    assert.equal(coverResult[TOOL_RESULT_IMAGES], true)
+    assert.deepEqual(coverResult.images, [images[0]])
+    assert.equal(coverResult.value.images_available, true)
+    assert.equal(coverResult.value.image_attached, true)
+    assert.equal(coverResult.value.image_count, 1)
+    assert.equal(coverResult.value.title, 'cover meta')
+    assert.equal(JSON.stringify(coverResult.value).includes('aGVsbG8='), false)
+
+    const framesResult = await frames.execute({ bvid: BV }, { taskId: 't-frames' })
+    assert.equal(framesResult[TOOL_RESULT_IMAGES], true)
+    assert.deepEqual(framesResult.images, images)
+    assert.equal(framesResult.value.image_attached, true)
+    assert.equal(framesResult.value.image_count, 2)
+    assert.equal(JSON.stringify(framesResult.value).includes('aGVsbG8='), false)
+  } finally { f.cleanup() }
+})
+
+test('bili_cover / bili_frames degrade honestly when Provider images are off or Bilibili returns none', async () => {
+  const BV = 'BV1aaaaaaaaa'
+  const off = fixture({
+    imageSupport: () => false,
+    rawResults: {
+      bili_cover: { json: { ok: true, bvid: BV, title: 'cover meta' }, images: [{ data: 'aGVsbG8=', mimeType: 'image/png' }] },
+    },
+  })
+  const empty = fixture({
+    imageSupport: () => true,
+    rawResults: { bili_frames: { json: { ok: true, bvid: BV }, images: [] } },
+  })
+  try {
+    const cover = off.duty.toolsForRun(config).find((t) => t.name === 'bili_cover')
+    const coverResult = await cover.execute({ bvid: BV }, { taskId: 't-off' })
+    assert.equal(coverResult[TOOL_RESULT_IMAGES], undefined)
+    assert.equal(coverResult.images_available, false)
+    assert.equal(coverResult.image_attached, false)
+    assert.equal(coverResult.image_skip_reason, 'model_no_image')
+    assert.equal(JSON.stringify(coverResult).includes('aGVsbG8='), false)
+
+    const frames = empty.duty.toolsForRun(config).find((t) => t.name === 'bili_frames')
+    const framesResult = await frames.execute({ bvid: BV }, { taskId: 't-empty' })
+    assert.equal(framesResult[TOOL_RESULT_IMAGES], undefined)
+    assert.equal(framesResult.images_available, false)
+    assert.equal(framesResult.image_attached, false)
+    assert.equal(framesResult.image_skip_reason, 'no_images')
+  } finally { off.cleanup(); empty.cleanup() }
 })

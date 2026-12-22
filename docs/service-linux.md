@@ -187,7 +187,7 @@ WantedBy=default.target
   或想把数据放在别处，改这一行，并在 `~/.config/dsh-bili-scroll/env` 与客户端配置里同步。
 - `EnvironmentFile=%h/.config/dsh-bili-scroll/env` 是必需的（请按上一节创建）；如果暂时不配置 Provider
   key、只想先启动服务，保留一个空的 600 文件即可（daemon 会以 `provider: unconfigured` 正常启动，
-  只读工具可用，自动任务会明确以 `provider_unconfigured` 失败）。
+  只读工具可用，手动任务会以 `provider_unconfigured` 失败，自动调度直接跳过且不消耗窗口）。
 - `Restart=on-failure` 不会在正常停止时重启；`RestartSec=5` 避免崩溃后忙等。
 - `TimeoutStopSec=30` 给自动化停止/排空留出时间（daemon 内部停止超时约 5 秒，加清理足够）。
 - 不要用 `KillMode=process` 或 `SIGKILL` 直接杀；按正常 `systemctl --user stop` 走优雅停止。
@@ -274,8 +274,8 @@ systemctl --user disable --now dsh-bili-scroll
    - 仅当显式 `allowInsecureLocalProvider: true` 时，才允许 `http://localhost`、`http://127.0.0.1`、
      `http://[::1]` 这类本机测试端点；其他 `http` 一律视为无效。
    - 密钥字段（`apiKey`、`token`、`BILI_AGENT_API_KEY` 等）写不进 `config.json`，`bili_config_update` 会拒绝。
-   - 未配置 Provider 时 daemon 仍可启动，只读 MCP 工具正常；`bili_run_start` 或调度器创建的任务会
-     明确以 `provider_unconfigured` 失败，不会假装完成。
+   - 未配置 Provider 时 daemon 仍可启动，只读 MCP 工具正常；`bili_run_start` 手动任务会明确以
+     `provider_unconfigured` 失败；自动调度直接跳过（`provider_unconfigured`），不创建任务、不消耗窗口。
    - 修改环境文件或 `pythonPath` 后执行 `systemctl --user restart dsh-bili-scroll`。
 
 ## 6. 状态、自检与诊断

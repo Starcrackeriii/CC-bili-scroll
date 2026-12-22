@@ -12,9 +12,10 @@
 ## 它做什么
 
 - 按关键词（留空则用内置几组）搜近几天的视频，**逐条读字幕原文再判断**（不看摘要）；
-  没字幕的演示类视频原本会从 B站故事板抽帧看画面 —— **独立版当前值班轮的图片附件通道尚未接通**，
-  这类工具会明确返回元数据降级（`images_available: false`、`image_attached: false`、
-  `image_skip_reason: "image_channel_unavailable"`），不会假装看到画面，也不会把 base64 塞回文本
+  没字幕的演示类视频会从 B站故事板抽帧看画面：配置 `providerSupportsImages: true` 且模型支持图片输入
+  （如 `deepseek-flash`）时，封面/画面帧会作为图片附件附给模型；未开启或取不到图时明确降级
+  （`images_available: false`、`image_attached: false`、`image_skip_reason`），不会假装看到画面，
+  也不会把 base64 塞回文本
 - 写一份 Markdown 日报到 `out/<日期>.md`：每条含「为什么值得」+「它自己的一句话」；
   每条段首固定写成 `### BV号`，日报挑了几条就按这些标题行计数
 - 开着「自动评论」时，每轮发一条评论、**@ 你**一次（默认关闭；开启后仍有每轮/每日额度与幂等保护）
@@ -300,8 +301,8 @@ dsh-bili-scroll provider check
 [docs/service-windows.md](docs/service-windows.md)。
 
 > **Provider 未配置时**：daemon 仍可正常启动，只读 MCP 工具（搜索、状态、配置读取等）照常可用；
-> `bili_run_start` 和自动调度创建的 Agent 任务会明确以 `provider_unconfigured` 失败并记录原因，
-> 不会假装完成或偷偷改用其他模型。
+> `bili_run_start` 手动任务会明确以 `provider_unconfigured` 失败并记录原因；自动调度则直接跳过
+> （`provider_unconfigured`），不会创建任务、也不会消耗当天的窗口额度。不会假装完成或偷偷改用其他模型。
 
 ## 配置项与 app home
 
@@ -309,14 +310,17 @@ dsh-bili-scroll provider check
 
 - 日常/调度：`keywords`、`excludeWords`、`perDay`（每日最多挑几条，默认 5）、`peakValley`（峰谷自动刷总开关，
   默认 `false`）、`noon`、`night`、`manualMax`、`manualCooldownMin`、`searchSort`、`searchPages`、
-  `fetchPerRound`、`reportLevel`（`full`/`brief`/`off`）、`runTimeoutMinutes`
+  `fetchPerRound`、`reportLevel`（`full`/`brief`/`off`）、`runTimeoutMinutes`、
+  `agentMaxTurns`（内置 Agent 循环最大轮数，默认 40，范围 1–200）、`agentMaxToolCalls`
+  （内置 Agent 单轮最多工具调用次数，默认 80，范围 0–2000）
 - 人设：`personaPrompt`（直接文本）、`personaSource`（显式指定的单个文件或目录；目录只读其中的
   `AGENTS.md`，截断后注入；不会暴露成模型文件工具）
 - 互动/投递：`autoComment`（默认 `false`）、`mentionName`（默认空）、`commentPerRound`、`commentLength`、
   `replyToComments`（默认 `false`）、`replyPerRound`、`dmMode`（`off` / `only` / `both`，默认 `only`）、
   `dmUid`、`dmOwnerUid`、`dmWatch`、`dmWatchMinutes`、`dmReplyPerDay`、`favFolderId`
 - 转写：`transcribe`（默认 `false`）、`asrModel`
-- 运行时/Provider：`pythonPath`、`providerBaseUrl`、`providerModel`、`providerSupportsImages`、
+- 运行时/Provider：`pythonPath`、`providerBaseUrl`、`providerModel`、`providerSupportsImages`
+  （模型支持图片输入时设为 `true`，封面/画面帧会附给值班模型，例如 `deepseek-flash`）、
   `allowInsecureLocalProvider`
 
 读取/更新配置请用 MCP `bili_config_get` / `bili_config_update`（只接受默认配置里的文档化字段；
@@ -408,8 +412,9 @@ dsh-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
   `queued` / `running` / `completed` / `failed` / `cancelled`；重启时中断任务标记为 `failed/interrupted`
   或 `cancelled`，不伪造完成；单实例锁带陈旧锁回收。
 - **图片能力**：MCP 图片结果使用标准 `image` 内容块；客户端是否展示各不相同。`bili_cover`/`bili_frames`
-  取不到图片时会明确返回 `images_available: false` 与降级说明；内置值班轮当前也不把 base64 当文本回填。
-  `providerSupportsImages` 只声明内置 Provider 的图片能力。
+  取不到图片时会明确返回 `images_available: false` 与降级说明；内置值班轮在
+  `providerSupportsImages: true` 且 Provider 声明图片能力时，会把封面/画面帧作为多模态附件附在
+  下一条模型消息里（base64 不进 tool 文本、不进任务记录）；否则明确降级，不把 base64 当文本回填。
 
 ## MCP 工具一览
 

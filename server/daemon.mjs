@@ -17,8 +17,8 @@
  * 安全边界：
  *   · 本地 bearer 令牌与 BILI_AGENT_API_KEY 绝不出现在日志、返回值、setupHints、
  *     诊断输出或错误消息中；
- *   · Provider 未配置时 daemon 仍正常启动，只读 MCP 工具照常可用；Agent 任务与调度器
- *     会以 provider_unconfigured 明确失败，绝不假装成功；
+ *   · Provider 未配置时 daemon 仍正常启动，只读 MCP 工具照常可用；手动 Agent 任务以
+ *     provider_unconfigured 明确失败，自动调度直接跳过且不消耗窗口，绝不假装成功；
  *   · 工具处理器只拿得到空的可信上下文（没有任何模型可填的 principal/force/roundId）；
  *   · Python MCP 子进程通过 BILI_MCP_TOOLS 白名单只拿到必要的工具，且不继承 API key。
  * ============================================================================
@@ -332,10 +332,12 @@ function createDynamicProvider({ configStore, env, fetchImpl }) {
   }
   return {
     capabilities() {
-      if (cached && typeof cached.capabilities === 'function') {
-        try { return cached.capabilities() } catch { /* fall through */ }
+      try {
+        const loaded = readLoaded()
+        return { tools: true, images: loaded.supportsImages === true, parallelToolCalls: false }
+      } catch {
+        return { tools: true, images: false, parallelToolCalls: false }
       }
-      return { tools: true, images: false, parallelToolCalls: false }
     },
     async complete(input) {
       const loaded = readLoaded()
@@ -1038,11 +1040,16 @@ export async function startDaemon(options = {}) {
       fetchImpl: opts.fetchImpl,
     })
     const timeoutMinutes = Math.max(1, Math.min(120, Math.trunc(Number(initialConfig.runTimeoutMinutes) || 20)))
+    const agentLimits = {
+      timeoutMs: timeoutMinutes * 60_000,
+      maxTurns: initialConfig.agentMaxTurns,
+      maxToolCalls: initialConfig.agentMaxToolCalls,
+    }
     realAgentCore = opts.agentCore ?? createAgentCore({
       provider,
       taskStore,
       toolRegistry: [],
-      limits: { timeoutMs: timeoutMinutes * 60_000 },
+      limits: agentLimits,
       onEvent: (event) => {
         safeLogger.debug(`agent event ${event?.type || 'unknown'} task=${event?.taskId || ''} stage=${event?.stage || ''}`)
       },
@@ -1087,6 +1094,14 @@ export async function startDaemon(options = {}) {
         conversationStore,
         appHome: home,
         clock,
+        imageSupport: () => {
+          try {
+            const caps = typeof provider.capabilities === 'function' ? provider.capabilities() : null
+            return caps?.images === true
+          } catch {
+            return false
+          }
+        },
         ...(hasCharter ? { charterPath: charterFile } : {}),
       })
     }
@@ -1108,6 +1123,7 @@ export async function startDaemon(options = {}) {
         taskStore,
         dutyAgent,
         dmService: opts.dmService ?? null,
+        providerReady: () => providerStatusFromConfig({ config: configStore.get(), env }).configured,
         clock,
         timers: opts.timers ?? null,
         lock: automationLock,

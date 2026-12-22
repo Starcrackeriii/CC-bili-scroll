@@ -621,24 +621,114 @@ test('missing Provider key keeps read-only MCP tools working while Agent tasks f
   assert.equal(manualTask.result.summary, null)
   await started.automationService.waitForIdle()
 
-  // Scheduler: automatic duty round records the same explicit failure and never claims success.
+  // Scheduler: automatic duty rounds are skipped before the window ledger is touched
+  // when the Provider is not configured — no wasted task, no consumed window.
+  const tasksBefore = started.taskStore.list({ limit: 50 }).length
   const tick = await started.automationService.tick()
-  assert.equal(tick.action, 'ran')
-  assert.ok(tick.taskId)
-  await started.automationService.waitForIdle()
-  const autoTask = started.taskStore.get(tick.taskId)
-  assert.equal(autoTask.state, 'failed')
-  assert.equal(autoTask.error.code, 'provider_unconfigured')
-  assert.equal(autoTask.result.summary, null)
+  assert.equal(tick.action, 'skipped')
+  assert.equal(tick.reason, 'provider_unconfigured')
+  assert.equal(started.taskStore.list({ limit: 50 }).length, tasksBefore)
+  const autoLedger = started.stateStore.readState().automation || {}
+  assert.notEqual(autoLedger.windows?.[`${FIXED_DAY}:noon`], true)
+  assert.deepEqual(autoLedger.windowTries || {}, {})
   const autoStatus = started.automationService.getStatus()
-  assert.equal(autoStatus.lastRun.taskId, tick.taskId)
-  assert.equal(autoStatus.lastRun.state, 'failed')
-
-  const taskStatus = await client.callTool({ name: 'bili_task_status', arguments: { taskId: tick.taskId } })
-  assert.equal(taskStatus.isError, false)
-  assert.equal(taskStatus.structuredContent.state, 'failed')
-  assert.equal(taskStatus.structuredContent.error.code, 'provider_unconfigured')
+  assert.equal(autoStatus.lastTick.reason, 'provider_unconfigured')
+  assert.equal(autoStatus.lastRun.taskId, manualTaskId)
   assert.equal(logs.join('\n').toLowerCase().includes('completed'), false)
+})
+
+test('Agent Core loop limits are configurable through app config', async (t) => {
+  const appHome = tempHome(t)
+  writeAppConfig(appHome, {
+    providerBaseUrl: 'https://api.example.test/v1',
+    providerModel: 'test-model',
+    agentMaxTurns: 1,
+    agentMaxToolCalls: 1,
+  })
+  const provider = scriptedProvider([
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'call-1', name: 'duty_paths', arguments: {} }],
+      usage: usage(),
+    },
+  ])
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_AGENT_API_KEY: 'sk-limits-test-secret' },
+    logger: makeLogger().logger,
+    bilibiliCore: makeFakeCore().core,
+    providerFactory: () => provider,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  const client = await connectMcp(t, started.endpoint, token)
+
+  const run = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(run.isError, false)
+  const task = await waitFor(() => {
+    const record = started.taskStore.get(run.structuredContent.taskId)
+    return record && record.state !== 'queued' && record.state !== 'running' ? record : null
+  })
+  assert.equal(task.state, 'failed')
+  assert.equal(task.error.code, 'max_turns_exceeded')
+  assert.match(task.error.message, /max turns \(1\)/)
+  await started.automationService.waitForIdle()
+})
+
+test('duty rounds attach bili_frames images to the next model turn when Provider supports images', async (t) => {
+  const appHome = tempHome(t)
+  writeAppConfig(appHome, {
+    providerBaseUrl: 'https://api.example.test/v1',
+    providerModel: 'test-model',
+    providerSupportsImages: true,
+  })
+  const { core } = makeFakeCore({
+    responses: {
+      bili_frames: { __raw: { json: { ok: true, bvid: BV1, want_sec: 1, got_sec: 1 }, images: [{ data: 'aGVsbG8=', mimeType: 'image/png' }] } },
+    },
+  })
+  const provider = scriptedProvider([
+    {
+      assistantMessage: '',
+      toolCalls: [{ id: 'call-img', name: 'bili_frames', arguments: { bvid: BV1, num: 1 } }],
+      usage: usage(),
+    },
+    { assistantMessage: 'saw it', toolCalls: [], usage: usage() },
+  ])
+  provider.capabilities = () => ({ tools: true, images: true, parallelToolCalls: false })
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_AGENT_API_KEY: 'sk-images-test-secret' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    providerFactory: () => provider,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  const client = await connectMcp(t, started.endpoint, token)
+
+  const run = await client.callTool({ name: 'bili_run_start', arguments: {} })
+  assert.equal(run.isError, false)
+  const task = await waitFor(() => {
+    const record = started.taskStore.get(run.structuredContent.taskId)
+    return record && record.state === 'completed' ? record : null
+  })
+  assert.equal(task.result.summary, 'saw it')
+  await started.automationService.waitForIdle()
+
+  const secondMessages = provider.calls[1].messages
+  const toolMessage = secondMessages.find((m) => m.role === 'tool' && m.toolCallId === 'call-img')
+  assert.ok(toolMessage)
+  assert.equal(toolMessage.content.image_attached, true)
+  assert.equal(toolMessage.content.image_count, 1)
+  assert.equal(JSON.stringify(toolMessage.content).includes('aGVsbG8='), false)
+  const imageMessage = secondMessages.find((m) => m.role === 'user' && Array.isArray(m.content))
+  assert.ok(imageMessage)
+  const imagePart = imageMessage.content.find((part) => part.type === 'image_url')
+  assert.equal(imagePart.image_url.url, 'data:image/png;base64,aGVsbG8=')
+  assert.equal(JSON.stringify(started.taskStore.list({ limit: 20 })).includes('aGVsbG8='), false)
 })
 
 test('Agent Core tasks run duty tools from a fake Provider and pick up updated config gates', async (t) => {

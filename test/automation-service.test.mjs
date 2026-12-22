@@ -337,6 +337,92 @@ test('each window runs at most once per day and resets on the next day', async (
   })
 })
 
+test('failed automatic round does not consume the window; next tick retries and success marks it', async () => {
+  let attempts = 0
+  await withWorld({
+    now: MONDAY_NOON,
+    dutyImpl: async (input) => {
+      attempts++
+      if (attempts === 1) {
+        return { state: 'failed', summary: null, error: { code: 'provider_http_error', message: 'boom' }, taskId: input.taskId }
+      }
+      return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId }
+    },
+  }, async (world) => {
+    const key = `${world.time.day()}:noon`
+    let out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 1)
+
+    let auto = world.stateStore.readState().automation
+    assert.notEqual(auto.windows?.[key], true, 'failed round must not mark the window as used')
+    assert.equal(auto.windowTries?.[key], 1)
+
+    out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'noon')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 2)
+
+    auto = world.stateStore.readState().automation
+    assert.equal(auto.windows?.[key], true, 'completed round marks the window as used')
+    assert.equal(auto.windowTries?.[key], undefined)
+
+    out = await world.service.tick()
+    assert.equal(out.action, 'skipped')
+    assert.equal(out.reason, 'already_ran_window')
+    assert.equal(world.dutyCalls.length, 2)
+  })
+})
+
+test('automatic round gives up after three failed attempts in the same window', async () => {
+  await withWorld({
+    now: MONDAY_NOON,
+    dutyImpl: async (input) => ({
+      state: 'failed', summary: null, error: { code: 'provider_http_error', message: 'boom' }, taskId: input.taskId,
+    }),
+  }, async (world) => {
+    const key = `${world.time.day()}:noon`
+    for (let i = 0; i < 3; i++) {
+      const out = await world.service.tick()
+      assert.equal(out.action, 'ran', `attempt ${i + 1}`)
+      await world.service.waitForIdle()
+    }
+    assert.equal(world.dutyCalls.length, 3)
+    const auto = world.stateStore.readState().automation
+    assert.equal(auto.windowTries?.[key], 3)
+    assert.equal(auto.windows?.[key], true, 'window is closed after MAX_WINDOW_TRIES failures')
+
+    const out = await world.service.tick()
+    assert.equal(out.action, 'skipped')
+    assert.equal(out.reason, 'already_ran_window')
+    assert.equal(world.dutyCalls.length, 3)
+  })
+})
+
+test('auto scheduling skips without consuming the window when the provider is not configured', async () => {
+  let providerReady = false
+  await withWorld({
+    now: MONDAY_NOON,
+    serviceOptions: { providerReady: () => providerReady },
+  }, async (world) => {
+    let out = await world.service.tick()
+    assert.equal(out.action, 'skipped')
+    assert.equal(out.reason, 'provider_unconfigured')
+    assert.equal(world.dutyCalls.length, 0)
+    assert.equal(world.taskList().length, 0)
+    assert.equal(world.stateStore.readState().automation, undefined)
+
+    providerReady = true
+    out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'noon')
+    await world.service.waitForIdle()
+    assert.equal(world.dutyCalls.length, 1)
+  })
+})
+
 test('night window runs only once across local midnight and a later night window can still run', async () => {
   // 本地 2026-11-10 00:00（周二凌晨）；选本地零点前后仍在同一个北京夜间窗口内的两个时刻。
   const localMidnight = new Date(2026, 10, 10, 0, 0, 0).getTime()

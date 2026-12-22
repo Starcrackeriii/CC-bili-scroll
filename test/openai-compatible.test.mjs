@@ -455,3 +455,74 @@ test('tools are omitted from the payload when none are supplied', async () => {
   assert.equal('tools' in payload, false)
   assert.equal('tool_choice' in payload, false)
 })
+
+test('multimodal user content: forwards text and base64 image parts when images are enabled', async () => {
+  const { calls, fetchImpl } = captureFetch(jsonResponse(completion({ content: 'seen' })))
+  const provider = makeProvider(fetchImpl, { supportsImages: true })
+  const messages = [
+    { role: 'system', content: 'judge video frames' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'what is in these frames?' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,d29ybGQ=' } },
+      ],
+    },
+  ]
+  const result = await provider.complete({ messages })
+  assert.equal(result.assistantMessage, 'seen')
+  assert.equal(calls.length, 1)
+  const payload = JSON.parse(calls[0].init.body)
+  assert.deepEqual(payload.messages, [
+    { role: 'system', content: 'judge video frames' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'what is in these frames?' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,d29ybGQ=' } },
+      ],
+    },
+  ])
+})
+
+test('image content parts are rejected before fetch when provider images are disabled', async () => {
+  let called = false
+  const provider = makeProvider(async () => { called = true; return jsonResponse(completion()) })
+  await assert.rejects(
+    () => provider.complete({
+      messages: [{
+        role: 'user',
+        content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } }],
+      }],
+    }),
+    (err) => err instanceof ProviderError && err.code === 'images_unsupported',
+  )
+  assert.equal(called, false)
+})
+
+test('malformed user content parts and non-data image URLs are rejected before fetch', async () => {
+  let called = false
+  const provider = makeProvider(async () => { called = true; return jsonResponse(completion()) }, { supportsImages: true })
+  const badParts = [
+    [{ type: 'image_url', image_url: { url: 'https://evil.example.test/x.png' } }],
+    [{ type: 'image_url', image_url: { url: 'data:text/html;base64,aGVsbG8=' } }],
+    [{ type: 'image_url', image_url: { url: 'data:image/png;base64,not base64!!' } }],
+    [{ type: 'text', text: 42 }],
+    [{ type: 'video', url: 'x' }],
+    ['not a part'],
+  ]
+  for (const content of badParts) {
+    await assert.rejects(
+      () => provider.complete({ messages: [{ role: 'user', content }] }),
+      TypeError,
+      JSON.stringify(content),
+    )
+  }
+  await assert.rejects(
+    () => provider.complete({ messages: [{ role: 'user', content: ['not', 'an', 'object'] }] }),
+    TypeError,
+  )
+  assert.equal(called, false)
+})
