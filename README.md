@@ -93,8 +93,10 @@ app home + 回环临时端口启动一次 daemon、经 MCP SDK 握手与 `bili_s
 
 app home 默认位置：
 
-- Linux：`$XDG_DATA_HOME/dsh-bili-scroll`，未设置时 `~/.local/share/dsh-bili-scroll`
-- Windows：`%LOCALAPPDATA%\dsh-bili-scroll`，未设置时 `~\AppData\Local\dsh-bili-scroll`
+- **项目目录本身**（从源码/项目目录部署时；`config.json`、凭证、`state/`、`out/`、`.hf-cache/` 等都在项目根）
+- 仅当包位于 `node_modules`（npm 全局安装，包目录不应写用户数据）时才退回平台数据目录：
+  Linux `$XDG_DATA_HOME/dsh-bili-scroll`（默认 `~/.local/share/dsh-bili-scroll`）；
+  Windows `%LOCALAPPDATA%\dsh-bili-scroll`
 - 可用环境变量 `BILI_DUTY_HOME` 覆盖（daemon、桥接进程、CLI 必须指向同一个目录）
 
 ### Linux / 通用命令

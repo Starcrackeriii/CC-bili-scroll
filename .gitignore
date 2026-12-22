@@ -16,3 +16,24 @@ log/
 __pycache__/
 *.pyc
 style-probe-*/
+
+# app home = 项目目录本身时的运行时文件（绝不提交）
+config.json
+bili_credential.json
+secrets/
+state/
+tasks/
+conversations/
+digest/
+reports/
+tmp/
+seen.md
+duty.md
+duty.md.new
+charter.sha256
+mcp_server.py
+asr.py
+favops.py
+duty.log
+.hf-cache/
+.venv-asr/

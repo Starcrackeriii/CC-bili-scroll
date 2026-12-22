@@ -20,8 +20,8 @@
   `C:\Users\<user>\AppData\Roaming\npm\node_modules\dsh-bili-scroll`；下文用 `<PKG_DIR>` 指代）
 - Node.js ≥ 22：在 PowerShell/CMD 中执行 `where.exe node` 记下真实路径（下文以
   `C:\Program Files\nodejs\node.exe` 为例）
-- app home 默认：`%LOCALAPPDATA%\dsh-bili-scroll`（未设置 `LOCALAPPDATA` 时为
-  `C:\Users\<user>\AppData\Local\dsh-bili-scroll`）
+- app home 默认就是**项目目录本身**（例如 `C:\Users\<user>\dsh-bili-scroll`；npm 全局安装到
+  `node_modules` 时才退回 `%LOCALAPPDATA%\dsh-bili-scroll`）。可用 `BILI_DUTY_HOME` 显式覆盖
 - 先手动验证一次入口：
 
 ```powershell
@@ -138,15 +138,16 @@ setx BILI_AGENT_API_KEY "replace-with-your-provider-api-key"
 - 设置后重新登录 Windows，或重启任务计划任务（现有终端/资源管理器不会自动刷新环境）。
 - 不要在共享机器上使用；用户环境变量对当前用户的其他进程可读。
 - 清除：`reg delete HKCU\Environment /v BILI_AGENT_API_KEY /f`（或系统属性 → 环境变量界面删除）。
-- 如果使用自定义 app home，也可以设置用户环境变量 `BILI_DUTY_HOME`（例如
-  `setx BILI_DUTY_HOME "D:\bili-scroll-data"`）；不设置时使用默认 `%LOCALAPPDATA%\dsh-bili-scroll`。
+- 默认 app home 就是项目目录本身（例如 `C:\Users\<user>\dsh-bili-scroll`；只有 npm 安装在
+  `node_modules` 时才退回 `%LOCALAPPDATA%\dsh-bili-scroll`）。如果使用自定义 app home，也可以设置用户环境变量
+  `BILI_DUTY_HOME`（例如 `setx BILI_DUTY_HOME "D:\bili-scroll-data"`）。
 
 ### 方式 B：受限文件 + 启动包装脚本
 
 把密钥单独放在只有当前用户可读的文件里，由任务调用的 `.cmd` 包装脚本读入内存后传给 node：
 
 ```powershell
-$secrets = "$env:LOCALAPPDATA\dsh-bili-scroll\secrets"
+$secrets = "C:\Users\<user>\dsh-bili-scroll\secrets"
 New-Item -ItemType Directory -Force $secrets | Out-Null
 # 目录/文件仅当前用户可访问
 icacls $secrets /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"
@@ -160,7 +161,7 @@ icacls "$secrets\provider.key" /inheritance:r /grant:r "${env:USERNAME}:F"
 ```bat
 @echo off
 setlocal
-set "APP_HOME=%LOCALAPPDATA%\dsh-bili-scroll"
+set "APP_HOME=C:\Users\<user>\dsh-bili-scroll"
 if exist "%APP_HOME%\secrets\provider.key" (
   set /p BILI_AGENT_API_KEY=<"%APP_HOME%\secrets\provider.key"
 )

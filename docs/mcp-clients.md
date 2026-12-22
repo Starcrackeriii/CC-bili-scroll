@@ -51,13 +51,14 @@ node /absolute/path/to/dsh-bili-scroll/server/stdio-bridge.mjs
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `BILI_DAEMON_URL` | `http://127.0.0.1:38473/mcp` | 要连接的本机 daemon 端点。**只接受回环地址**的 `http(s)` URL，不能带用户名/密码。daemon 改了端口或路径时这里要同步。 |
-| `BILI_DUTY_HOME` | 平台数据目录下的 `dsh-bili-scroll` | 覆盖 app home。daemon 用了自定义 app home 时，桥接进程必须指向同一个目录（这样才能找到本地令牌）。 |
+| `BILI_DUTY_HOME` | 项目目录本身（包在 `node_modules` 时退回平台数据目录） | 覆盖 app home。daemon 用了自定义 app home 时，桥接进程必须指向同一个目录（这样才能找到本地令牌）。 |
 | `BILI_DAEMON_TOKEN` | 未设置 | 可选，显式指定本地 bearer 令牌。**通常不要设置**：未设置时桥接进程会自动读取/生成 `<appHome>/secrets/local-token`（daemon 启动时生成，POSIX 0600，与 daemon 共用）。 |
 
 app home 默认位置：
 
-- Linux：`$XDG_DATA_HOME/dsh-bili-scroll`，未设置时 `~/.local/share/dsh-bili-scroll`
-- Windows：`%LOCALAPPDATA%\dsh-bili-scroll`，未设置时 `~\AppData\Local\dsh-bili-scroll`
+- 项目目录本身（从源码/项目目录部署时）
+- 包位于 `node_modules` 时退回平台数据目录：Linux `$XDG_DATA_HOME/dsh-bili-scroll`
+  （默认 `~/.local/share/dsh-bili-scroll`）；Windows `%LOCALAPPDATA%\dsh-bili-scroll`
 
 安全约定：
 

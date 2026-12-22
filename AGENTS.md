@@ -17,7 +17,7 @@
    早期版本设置页里的自动安装器没有移植；`bili_setup` 只是只读就绪探针（`probeOnly: true`、
    `started: false`），不会下载/安装任何东西。
    - 引导用户按 `README.md` 的「手动安装 Python / uv 依赖」：
-     在 app home（默认 Linux `~/.local/share/dsh-bili-scroll`，Windows `%LOCALAPPDATA%\dsh-bili-scroll`，
+     在 app home（项目目录本身；npm 安装在 `node_modules` 时退回平台数据目录；
      可用 `BILI_DUTY_HOME` 覆盖）下建 `.venv`，安装
      `vendor/bilibili-mcp/requirements.txt`（注意 `mcp` 必须 `<2`；推荐 Python 3.12，3.14+ 可能缺 wheel）。
    - 把配置里的 `pythonPath` 指向该 venv 的绝对路径（通过 `bili_config_update` 或编辑
@@ -126,7 +126,7 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 
 | 变量 | 作用 |
 |---|---|
-| `BILI_DUTY_HOME` | app home 覆盖；优先级：显式 override > `BILI_DUTY_HOME` > `XDG_DATA_HOME`（Linux）/ `LOCALAPPDATA`（Windows）> 平台默认。 |
+| `BILI_DUTY_HOME` | app home 覆盖；优先级：显式 override > `BILI_DUTY_HOME` > 项目目录本身（包在 `node_modules` 时改用平台数据目录）> `XDG_DATA_HOME`（Linux）/ `LOCALAPPDATA`（Windows）> 平台默认。 |
 | `BILI_DAEMON_HOST` / `BILI_DAEMON_PORT` / `BILI_DAEMON_PATH` | daemon 绑定（别名 `BILI_MCP_*`）。host 仅允许回环（`127.0.0.1`/`localhost`/`::1`），默认 `127.0.0.1:38473/mcp`；`PORT=0` 可临时端口。 |
 | `BILI_DAEMON_URL` | 桥接目标端点，默认 `http://127.0.0.1:38473/mcp`，必须是回环 http(s) URL（不得带凭据）。 |
 | `BILI_DAEMON_TOKEN` | 可选显式本地令牌；通常不设，桥接自动读 `<appHome>/secrets/local-token`（0600）。 |

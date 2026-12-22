@@ -39,7 +39,7 @@ export const USAGE = `dsh-bili-scroll — 独立版刷B站服务与 MCP 入口
   dsh-bili-scroll --help                    显示本帮助
 
 环境变量:
-  BILI_DUTY_HOME       app home 目录（默认按平台数据目录解析）
+  BILI_DUTY_HOME       app home 目录（默认就是项目目录本身；npm 包在 node_modules 时退回平台数据目录）
   BILI_DAEMON_HOST     daemon 绑定地址（仅回环，默认 127.0.0.1）
   BILI_DAEMON_PORT     daemon 端口（默认 38473；0 = 临时端口）
   BILI_DAEMON_URL      客户端桥接的目标端点（默认 http://127.0.0.1:38473/mcp）

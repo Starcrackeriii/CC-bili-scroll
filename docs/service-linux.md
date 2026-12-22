@@ -15,7 +15,8 @@
 
 - 仓库/安装目录：`~/dsh-bili-scroll`（可以是任意绝对路径，`<PKG_DIR>` 指代它）
 - Node.js ≥ 22：用 `command -v node` 查真实路径（下文以 `/usr/bin/node` 为例）
-- app home：默认 `$XDG_DATA_HOME/dsh-bili-scroll`，未设置时为 `~/.local/share/dsh-bili-scroll`
+- app home：默认就是**项目目录本身**（例如 `~/dsh-bili-scroll`）；只有 npm 安装到 `node_modules` 时才退回
+  `$XDG_DATA_HOME/dsh-bili-scroll`（默认 `~/.local/share/dsh-bili-scroll`）。可用 `BILI_DUTY_HOME` 显式覆盖
 
 先确认：
 
@@ -32,26 +33,25 @@ nvm/fnm 等版本管理器安装的 node 请写它的绝对路径。
 
 本产品**没有**早期版本设置页里的自动安装器；`bili_setup` 只是只读就绪探针，不会安装任何包。
 主运行时依赖 `vendor/bilibili-mcp/requirements.txt`，需要 Python 3.10+（仓库实践推荐 3.12；3.14+ 可能缺少部分依赖的 wheel），
-并建议把虚拟环境放在 app home 下：
+并在**项目目录**下建 `./.venv`（app home 默认就是项目目录本身；如用 `BILI_DUTY_HOME` 自定义，按下面对应路径调整）：
 
 ```bash
-export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/dsh-bili-scroll}"
-mkdir -p "$APP_HOME"
+cd ~/dsh-bili-scroll
 
 # 方式 A：有 uv（可用单个二进制）
-uv venv --seed --python 3.12 "$APP_HOME/.venv"
-uv pip install --python "$APP_HOME/.venv/bin/python" -r ~/dsh-bili-scroll/vendor/bilibili-mcp/requirements.txt
+uv venv --seed --python 3.12 .venv
+uv pip install --python .venv/bin/python -r vendor/bilibili-mcp/requirements.txt
 
 # 方式 B：只有系统 Python
-python3 -m venv "$APP_HOME/.venv"
-"$APP_HOME/.venv/bin/python" -m pip install -r ~/dsh-bili-scroll/vendor/bilibili-mcp/requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r vendor/bilibili-mcp/requirements.txt
 ```
 
 `requirements.txt` 里有 `bilibili-api-python`、`aiohttp`、`mcp`（**必须 <2**）、`qrcode[pil]`、`Pillow`。
 安装完成后，用同一个解释器验证：
 
 ```bash
-"$APP_HOME/.venv/bin/python" -c 'import bilibili_api, mcp, qrcode, PIL; print("imports ok")'
+./.venv/bin/python -c 'import bilibili_api, mcp, qrcode, PIL; print("imports ok")'
 ```
 
 把 `pythonPath` 指到这个 venv 的解释器（**绝对路径**）。直接编辑 `<appHome>/config.json` 时内容如下
@@ -60,7 +60,7 @@ python3 -m venv "$APP_HOME/.venv"
 
 ```json
 {
-  "pythonPath": "/home/<user>/.local/share/dsh-bili-scroll/.venv/bin/python"
+  "pythonPath": "/home/<user>/dsh-bili-scroll/.venv/bin/python"
 }
 ```
 
@@ -135,8 +135,8 @@ install -m 600 /dev/null "$HOME/.config/dsh-bili-scroll/env"
 ```dotenv
 # 内置 Agent Provider 的 API key；只在这里（daemon 环境）设置，不写入 config.json
 BILI_AGENT_API_KEY=replace-with-your-provider-api-key
-# 可选：使用自定义 app home（默认 ~/.local/share/dsh-bili-scroll；EnvironmentFile 内请写绝对路径，不用 %h）
-# BILI_DUTY_HOME=/home/<user>/.local/share/dsh-bili-scroll
+# 可选：使用自定义 app home（默认就是项目目录 ~/dsh-bili-scroll；EnvironmentFile 内请写绝对路径，不用 %h）
+# BILI_DUTY_HOME=/home/<user>/dsh-bili-scroll
 # 可选：改端口（只允许回环地址；改后客户端 BILI_DAEMON_URL 要同步）
 # BILI_DAEMON_PORT=38473
 ```
@@ -164,8 +164,8 @@ Documentation=https://github.com/c1overzz/dsh-bili-scroll
 Type=simple
 # 仓库/安装目录（工作目录不影响 app home，但显式指定便于排查）
 WorkingDirectory=%h/dsh-bili-scroll
-# app home：默认按平台数据目录；这里显式固定为默认值，便于与客户端/迁移保持一致
-Environment=BILI_DUTY_HOME=%h/.local/share/dsh-bili-scroll
+# app home：默认就是项目目录本身（WorkingDirectory）；如需自定义再设 BILI_DUTY_HOME
+# Environment=BILI_DUTY_HOME=/home/<user>/dsh-bili-scroll
 # BILI_AGENT_API_KEY 等密钥只来自权限 600 的用户环境文件（不要在 unit 里写密钥）
 EnvironmentFile=%h/.config/dsh-bili-scroll/env
 # 使用 node 的绝对路径，不依赖 systemd 的最小 PATH
