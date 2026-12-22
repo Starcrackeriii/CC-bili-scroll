@@ -37,3 +37,7 @@ favops.py
 duty.log
 .hf-cache/
 .venv-asr/
+
+# 本地环境变量（含密钥，绝不提交）
+.env
+.shipped-*.sha

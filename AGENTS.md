@@ -131,6 +131,8 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 | `BILI_DAEMON_URL` | 桥接目标端点，默认 `http://127.0.0.1:38473/mcp`，必须是回环 http(s) URL（不得带凭据）。 |
 | `BILI_DAEMON_TOKEN` | 可选显式本地令牌；通常不设，桥接自动读 `<appHome>/secrets/local-token`（0600）。 |
 | `BILI_AGENT_API_KEY` | 内置 Provider 的 API key；只从 daemon 环境读取，绝不进 config、日志、子进程环境。 |
+| `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES` | Provider 普通配置的环境变量覆盖（优先于 config.json 的 providerBaseUrl/providerModel/providerSupportsImages）。 |
+| 项目根 `.env` | 上述四个变量可放这里（0600、gitignore）；仅 daemon / diagnose / provider check CLI 自动加载，mcp-stdio 不加载。 |
 | `DSH_HOME` | 旧 DSH 家目录；`migrate` 默认读 `$DSH_HOME/bili-duty`。 |
 
 配置/数据布局：`<appHome>/config.json`、`bili_credential.json`、`secrets/local-token`、`duty.md`、

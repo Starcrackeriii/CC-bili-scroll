@@ -48,6 +48,38 @@ test('valid config: HTTPS base URL, model, and env key produce configured provid
   assert.equal(Object.isFrozen(loaded), true)
 })
 
+test('env provider base URL / model / images override config (project .env deployment)', () => {
+  const loaded = loadProviderConfig({
+    config: {},
+    env: {
+      BILI_AGENT_API_KEY: SECRET,
+      BILI_PROVIDER_BASE_URL: 'https://api.deepseek.com',
+      BILI_PROVIDER_MODEL: 'deepseek-flash',
+      BILI_PROVIDER_SUPPORTS_IMAGES: 'true',
+    },
+  })
+  assert.equal(loaded.configured, true)
+  assert.equal(loaded.baseUrl, 'https://api.deepseek.com/')
+  assert.equal(loaded.model, 'deepseek-flash')
+  assert.equal(loaded.supportsImages, true)
+  assert.equal(loaded.apiKey, SECRET)
+
+  const falseImages = loadProviderConfig({
+    config: { ...BASE_CONFIG, providerSupportsImages: true },
+    env: { BILI_AGENT_API_KEY: SECRET, BILI_PROVIDER_SUPPORTS_IMAGES: 'false' },
+  })
+  assert.equal(falseImages.supportsImages, false)
+  assert.equal(falseImages.baseUrl, 'https://api.example.test/v1')
+  assert.equal(falseImages.model, 'test-model')
+
+  const badEnvBase = loadProviderConfig({
+    config: BASE_CONFIG,
+    env: { BILI_AGENT_API_KEY: SECRET, BILI_PROVIDER_BASE_URL: 'ftp://nope' },
+  })
+  assert.equal(badEnvBase.configured, false)
+  assert.equal(badEnvBase.baseUrl, '')
+})
+
 test('missing key in env: not configured, apiKey empty, safe fields still available', async () => {
   for (const env of [
     {},

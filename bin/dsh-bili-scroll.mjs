@@ -43,7 +43,10 @@ export const USAGE = `dsh-bili-scroll — 独立版刷B站服务与 MCP 入口
   BILI_DAEMON_HOST     daemon 绑定地址（仅回环，默认 127.0.0.1）
   BILI_DAEMON_PORT     daemon 端口（默认 38473；0 = 临时端口）
   BILI_DAEMON_URL      客户端桥接的目标端点（默认 http://127.0.0.1:38473/mcp）
-  BILI_AGENT_API_KEY   内置 Agent Provider 的 API key（绝不写入配置或日志）
+  BILI_AGENT_API_KEY   内置 Agent Provider 的 API key（绝不写入 config.json 或日志）
+  BILI_PROVIDER_BASE_URL / BILI_PROVIDER_MODEL / BILI_PROVIDER_SUPPORTS_IMAGES
+                       Provider 的 base URL / 模型 / 图片能力（覆盖 config.json）
+                       以上四项可写在项目根 .env（chmod 600，已 gitignore），daemon/diagnose/provider check 自动加载
   DSH_HOME             旧 DSH 家目录（migrate 默认读取 $DSH_HOME/bili-duty）
 
 选项（migrate）:
@@ -347,15 +350,30 @@ async function runDaemon({ env, stdout, stderr, redact, deps }) {
   return 0
 }
 
+/** 项目根 .env（Node ≥ 22 原生 process.loadEnvFile；仅 daemon/diagnose/provider-check 自动加载）。 */
+const PROJECT_DOTENV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.env')
+function loadProjectDotEnvFile() {
+  try {
+    if (typeof process.loadEnvFile === 'function' && existsSync(PROJECT_DOTENV)) {
+      process.loadEnvFile(PROJECT_DOTENV)
+    }
+  } catch { /* .env 读不了/格式错误时当作没设，后续按未配置处理 */ }
+}
+
 /**
  * CLI 主入口：返回进程退出码（0 成功，非零失败）。
  * 依赖可注入，便于测试不触碰真实网络/daemon。
  */
 export async function main(argv = process.argv.slice(2), deps = {}) {
-  const env = deps.env && typeof deps.env === 'object' ? deps.env : process.env
+  const envProvided = Boolean(deps.env && typeof deps.env === 'object')
+  const parsed = parseCliArgs(argv)
+  // 只有需要 Provider 的命令才加载项目根 .env，避免把密钥带进 mcp-stdio 桥接进程
+  if (!envProvided && parsed.ok && ['daemon', 'diagnose', 'provider-check'].includes(parsed.command)) {
+    loadProjectDotEnvFile()
+  }
+  const env = envProvided ? deps.env : process.env
   const stdout = deps.stdout || process.stdout
   const stderr = deps.stderr || process.stderr
-  const parsed = parseCliArgs(argv)
   const appHomeGuess = resolveReadOnlyAppHome(env)
   const redact = makeRedactor({ env, appHome: appHomeGuess })
 

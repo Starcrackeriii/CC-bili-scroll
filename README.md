@@ -221,6 +221,23 @@ daemon 运行后调用 MCP 工具：
   附带 daemon 状态与任务存储可读性。
 - `bili_diagnose` / CLI `dsh-bili-scroll diagnose`：输出脱敏诊断信息。
 
+### 用项目根 `.env` 配置 Provider（推荐）
+
+项目根的 `.env`（权限 `600`，已在 `.gitignore` 中）可以直接放 Provider 的密钥与普通配置；
+`daemon`、`diagnose`、`provider check` 启动时会自动加载它（`mcp-stdio` 桥接不会加载，密钥不进客户端进程）：
+
+```dotenv
+BILI_AGENT_API_KEY=你的 DeepSeek API key
+BILI_PROVIDER_BASE_URL=https://api.deepseek.com
+BILI_PROVIDER_MODEL=deepseek-flash
+BILI_PROVIDER_SUPPORTS_IMAGES=true
+```
+
+- 环境变量里的 `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES`
+  会覆盖 `config.json` 里对应的 `providerBaseUrl` / `providerModel` / `providerSupportsImages`；
+- `BILI_AGENT_API_KEY` 仍然只从环境变量（或这个 `.env`）读取，绝不写入 `config.json`、日志或仓库；
+- 重启 daemon 后生效：`node bin/dsh-bili-scroll.mjs daemon`（无需再手动 `export`）。
+
 ## 启动常驻 daemon
 
 最小前台启动（适合先验证配置）：
