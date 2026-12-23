@@ -102,6 +102,7 @@ test('DM-only configuration excludes public comment tools', () => {
     const toolNames = names(f.duty.toolsForRun({ ...config, autoComment: true, mentionName: 'owner', dmMode: 'only', dmUid: 7 }))
     assert.equal(toolNames.includes('bili_reply'), false)
     assert.equal(toolNames.includes('bili_send_message'), true)
+    assert.equal(toolNames.includes('bili_send_image'), true)
   } finally { f.cleanup() }
 })
 

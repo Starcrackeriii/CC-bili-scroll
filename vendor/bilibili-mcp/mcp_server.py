@@ -1339,6 +1339,94 @@ async def bili_send_message(receiver_uid: int, text: str) -> str:
         return json.dumps({"success": False, "error": str(e)}, ensure_ascii=False)
 
 
+# ========== Tool 21b: 发送视频封面图私信 ==========
+
+@tool()
+async def bili_send_image(receiver_uid: int, bvid: str) -> str:
+    """
+    把指定视频的封面图作为图片私信发给 receiver_uid（msg_type=2）。
+
+    收件人由宿主（MCP 服务端）按配置固定传入；调用方只需要给 bvid。
+    图片在服务端下载并上传到 B 站图床后发出——这是真实图片消息，不是文字链接。
+    """
+    _deny = _guard("bili_send_image")
+    if _deny:
+        return _deny
+    cred = get_cred()
+    bv = str(bvid or "").strip()
+    if not re.fullmatch(r"BV[0-9A-Za-z]{10}", bv):
+        return json.dumps({"success": False, "error": "参数不对：要给 BV 号"}, ensure_ascii=False)
+    try:
+        target = int(receiver_uid)
+    except Exception:
+        target = 0
+    if target <= 0:
+        return json.dumps({"success": False, "error": "收件人 UID 无效"}, ensure_ascii=False)
+
+    try:
+        v = video.Video(bvid=bv, credential=cred)
+        info = await v.get_info()
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"取视频信息失败：{e}"}, ensure_ascii=False)
+
+    pic = str(info.get("pic") or "")
+    if not pic:
+        return json.dumps({"success": False, "error": "这个视频没有封面地址"}, ensure_ascii=False)
+    url = _cover_url(pic)
+
+    try:
+        import aiohttp
+        timeout = aiohttp.ClientTimeout(total=_HTTP_TIMEOUT)
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.get(url, headers=_image_headers()) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"HTTP {resp.status}")
+                raw = await resp.read()
+                mime = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"下载封面失败：{e}"}, ensure_ascii=False)
+
+    allowed = ("image/jpeg", "image/png", "image/webp", "image/gif")
+    if mime not in allowed:
+        return json.dumps({"success": False, "error": f"封面不是可用的图片类型：{mime}"}, ensure_ascii=False)
+    if len(raw) > _MAX_IMAGE_BYTES:
+        return json.dumps({"success": False, "error": f"封面太大（{len(raw) // 1024}KB），没发"}, ensure_ascii=False)
+
+    ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}[mime]
+    try:
+        picture = Picture.from_content(raw, ext)
+        await picture.upload(credential=cred)
+        result = await session.send_msg(
+            credential=cred,
+            receiver_id=target,
+            msg_type=session.EventType.PICTURE,
+            content=picture,
+        )
+        data = result if isinstance(result, dict) else {}
+        code = data.get("code", 0)
+        inner = data.get("data")
+        msg_key = data.get("msg_key") or (inner.get("msg_key") if isinstance(inner, dict) else None)
+        if code not in (0, None):
+            return json.dumps({
+                "success": False,
+                "error": f"接口拒绝（code={code}）：{data.get('message') or data.get('msg') or '未知原因'}",
+                "data": data,
+            }, ensure_ascii=False)
+        if not msg_key:
+            return json.dumps({
+                "success": False,
+                "error": "接口回了成功，但没有投递回执（msg_key）⇒ 可能没真正送到（对方不接受陌生人私信 / 被风控）",
+                "data": data,
+            }, ensure_ascii=False)
+        return json.dumps({
+            "success": True,
+            "bvid": bv,
+            "message": f"封面图私信已投递（回执 {str(msg_key)[:12]}…）",
+        }, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"发送图片私信失败：{e}"}, ensure_ascii=False)
+
+
 # ========== Tool 22: 未读消息 ==========
 
 @tool()

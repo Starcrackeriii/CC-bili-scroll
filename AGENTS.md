@@ -73,7 +73,7 @@
   `BILI_DAEMON_TOKEN`（默认从 `<appHome>/secrets/local-token` 读），调用 `lib/mcp-stdio-bridge.mjs`。
 - `lib/mcp-server.mjs` —— MCP SDK 适配（只注册标准 tools）与回环 HTTP 端点（`DEFAULT_MCP_HOST=127.0.0.1`、
   端口 `38473`、路径 `/mcp`）；bearer 校验在解析请求体前完成。
-- `lib/mcp-tool-definitions.mjs` —— MCP 工具契约（31 个工具）与输入校验/脱敏/服务端闸门。
+- `lib/mcp-tool-definitions.mjs` —— MCP 工具契约（32 个工具）与输入校验/脱敏/服务端闸门。
 - `lib/mcp-stdio-bridge.mjs` —— stdio→Streamable HTTP 桥接（仅 tools，无调度、无 Automation Service、
   回环 endpoint 校验、透传取消/进度、令牌脱敏）。
 - `lib/bilibili-core.mjs` —— 包装 Python MCP 子进程（懒启动、按 `BILI_MCP_TOOLS` 白名单、不继承密钥环境）。
@@ -143,7 +143,7 @@ node --test test/mcp-stdio-bridge.test.mjs test/mcp-server.test.mjs test/mcp-too
 
 - **授权只在服务端**：MCP 传输层不重复业务授权；客户端审批 UI 不是事实来源。公开评论默认关闭
   （`autoComment=false`、`mentionName=""`、`dmMode="only"`）；`bili_reply` 不接受模型传
-  `force`/`principal`/`roundId`；`bili_send_message` 收件人固定来自配置；收藏需要显式 `favFolderId`；
+  `force`/`principal`/`roundId`；`bili_send_message` / `bili_send_image` 收件人固定来自配置（后者只接受 bvid，发送视频封面图片）；收藏需要显式 `favFolderId`；
   额度/去重/复核用持久状态。
 - **密钥与隐私**：`BILI_AGENT_API_KEY` 仅环境变量；`config.json` 丢弃/拒绝密钥字段；本地令牌与
   API key 不出现在日志/诊断/错误/返回值；日志与诊断统一脱敏（含私信正文、人设、关键词、UID 等）；

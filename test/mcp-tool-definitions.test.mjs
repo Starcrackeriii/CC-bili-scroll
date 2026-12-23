@@ -77,6 +77,8 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
         return { ok: true, lists: [{ id: 11, title: 'My fav', media_count: 2 }] }
       case 'bili_send_message':
         return { success: true, message: 'sent' }
+      case 'bili_send_image':
+        return { success: true, message: 'cover sent' }
       case 'bili_transcribe_start':
         return { ok: true, job_id: 'tj123456-abcd' }
       case 'bili_transcribe_result':
@@ -236,6 +238,7 @@ function validArgs(f) {
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
+    bili_send_image: { bvid: BV_A },
     bili_fav_today: {},
     bili_fav_folders: {},
     bili_status: {},
@@ -346,6 +349,7 @@ test('missing services return structured service_unavailable errors instead of t
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
+    bili_send_image: { bvid: BV_A },
     bili_fav_today: {},
     bili_fav_folders: {},
     bili_status: {},
@@ -626,6 +630,39 @@ test('bili_reply validates text length and emptiness before calling actions', as
     assert.equal(res.structuredContent.error.code, 'invalid_input')
   }
   assert.equal(f.calls.core.length, 0)
+})
+
+test('bili_send_image targets the configured recipient, accepts only bvid, and enforces dm gates', async (t) => {
+  const f = makeFixture(t)
+  const props = f.tools.bili_send_image.inputSchema.properties
+  assert.deepEqual(Object.keys(props), ['bvid'])
+  const res = await f.call('bili_send_image', { bvid: BV_A })
+  assert.equal(res.isError, false)
+  for (const extra of ['receiver_uid', 'uid', 'url', 'path']) {
+    const bad = await f.call('bili_send_image', { bvid: BV_A, [extra]: 999 })
+    assert.equal(bad.isError, true, extra)
+    assert.equal(bad.structuredContent.error.code, 'invalid_input')
+  }
+  const last = f.calls.core.at(-1)
+  assert.equal(last.name, 'bili_send_image')
+  assert.deepEqual(last.args, { receiver_uid: 42, bvid: BV_A })
+  assert.equal(res.structuredContent.sent, true)
+  assert.equal(res.structuredContent.image, true)
+
+  const off = makeFixture(t, { config: { dmMode: 'off' } })
+  const offRes = await off.call('bili_send_image', { bvid: BV_A })
+  assert.equal(offRes.isError, true)
+  assert.equal(offRes.structuredContent.error.code, 'dm_disabled')
+
+  const unset = makeFixture(t, { config: { dmUid: 0, dmOwnerUid: 0 } })
+  const unsetRes = await unset.call('bili_send_image', { bvid: BV_A })
+  assert.equal(unsetRes.isError, true)
+  assert.equal(unsetRes.structuredContent.error.code, 'dm_recipient_unconfigured')
+
+  const failed = makeFixture(t, { coreResults: { bili_send_image: { success: false, error: '没有回执' } } })
+  const failedRes = await failed.call('bili_send_image', { bvid: BV_A })
+  assert.equal(failedRes.isError, true)
+  assert.equal(failedRes.structuredContent.error.code, 'send_failed')
 })
 
 test('bili_send_message always targets configured recipient and exposes no UID fields', async (t) => {

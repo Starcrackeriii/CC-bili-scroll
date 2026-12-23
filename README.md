@@ -459,13 +459,13 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 
 ## MCP 工具一览
 
-当前 31 个工具（完整 schema 以客户端 `tools/list` 为准）：
+当前 32 个工具（完整 schema 以客户端 `tools/list` 为准）：
 
 - **账号/登录**：`bili_whoami`、`bili_login_start`、`bili_login_poll`
 - **只读内容**：`bili_search`、`bili_subtitle`、`bili_comments`、`bili_video_info`、`bili_danmaku`、
   `bili_cover`、`bili_frames`、`bili_fav_folders`
 - **本地转写**：`bili_transcribe_start`、`bili_transcribe_result`（需 `transcribe=true` 且安装 `.venv-asr`）
-- **受闸门写操作**：`bili_reply`、`bili_send_message`、`bili_fav_today`
+- **受闸门写操作**：`bili_reply`、`bili_send_message`、`bili_send_image`（视频封面图片私信，收件人固定）、`bili_fav_today`
 - **整轮任务**：`bili_run_start`、`bili_task_status`、`bili_task_cancel`
 - **历史/报告**：`bili_report_get`、`bili_watched_list`、`bili_dm_context_clear`
 - **配置/状态/诊断**：`bili_status`、`bili_config_get`、`bili_config_update`、`bili_setup`、`bili_check`、

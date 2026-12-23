@@ -79,6 +79,7 @@ export const BILI_CORE_TOOLS = Object.freeze([
   'bili_transcribe_result',
   'bili_reply',
   'bili_send_message',
+  'bili_send_image',
   'bili_favorite_lists',
   'bili_favorite_add',
 ])
