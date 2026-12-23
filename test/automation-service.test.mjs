@@ -1607,6 +1607,42 @@ test('legacy state.json windows and manual cooldown are consumed read-only', asy
   })
 })
 
+test('duty rounds append token usage to the report and track daily totals', async () => {
+  const usage = { inputTokens: 100, outputTokens: 20, totalTokens: 120 }
+  await withWorld({
+    now: MONDAY_NOON,
+    dutyImpl: async (input, world) => {
+      world.stateStore.appendReport({ day: world.time.day(), text: '### BV1aaaaaaaaa\n值得看' })
+      return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId, usage }
+    },
+  }, async (world) => {
+    const out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    await world.service.waitForIdle()
+    const day = world.time.day()
+    const report = world.stateStore.readReport({ day })
+    assert.match(report, /Token 消耗/)
+    assert.match(report, /本轮：输入 100 \/ 输出 20 \/ 合计 120/)
+    let state = world.stateStore.readState()
+    assert.equal(state.tokenUsage.day, day)
+    assert.equal(state.tokenUsage.rounds, 1)
+    assert.equal(state.tokenUsage.inputTokens, 100)
+    assert.equal(state.tokenUsage.outputTokens, 20)
+    assert.equal(state.tokenUsage.totalTokens, 120)
+
+    world.time.set('2026-11-09T10:00:00.000Z')
+    const second = await world.service.tick()
+    assert.equal(second.action, 'ran')
+    await world.service.waitForIdle()
+    state = world.stateStore.readState()
+    assert.equal(state.tokenUsage.rounds, 2)
+    assert.equal(state.tokenUsage.inputTokens, 200)
+    assert.equal(state.tokenUsage.outputTokens, 40)
+    assert.equal(state.tokenUsage.totalTokens, 240)
+    assert.match(world.stateStore.readReport({ day }), /今日累计（2 轮）：输入 200 \/ 输出 40 \/ 合计 240/)
+  })
+})
+
 test('module rejects missing required dependencies', () => {
   assert.throws(() => createAutomationService({ appHome: '' }), TypeError)
   assert.throws(() => createAutomationService({

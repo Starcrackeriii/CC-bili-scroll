@@ -111,6 +111,13 @@ test('prompt lists untrusted material classes explicitly', () => {
   assert.match(text, /duty_digest_append/)
 })
 
+test('prompt tells the model that host appends token usage automatically', () => {
+  const text = promptText()
+  assert.match(text, /Token 消耗/)
+  assert.match(text, /宿主/)
+  assert.match(text, /不要.*自行估算|不要.*重复/)
+})
+
 // ───────────────────────── persona source ─────────────────────────
 
 test('persona source handles whitespace, literals, trailing-slash home, and bad inputs', () => {
@@ -492,6 +499,55 @@ test('runDuty uses direct persona prompt text when no persona source is configur
     const text = f.calls[0].messages.map((message) => message.content).join('\n')
     assert.match(text, /Call me Z/)
     assert.match(text, /手动触发/)
+  } finally { f.cleanup() }
+})
+
+test('runDuty defers duty DM until round end and appends token usage', async () => {
+  const cfg = { ...baseConfig, dmMode: 'only', dmUid: 7, dmOwnerUid: 7 }
+  const usage = { inputTokens: 120, outputTokens: 30, totalTokens: 150 }
+  const f = fixture({
+    cfg,
+    run: async (input) => {
+      const send = f.duty.toolsForRun(cfg).find((tool) => tool.name === 'bili_send_message')
+      const ack = await send.execute({ text: '今天推荐 BV1xxxxxxxxx' }, { taskId: input.taskId })
+      assert.equal(ack.deferred, true)
+      assert.equal(f.biliCalls.filter((call) => call.name === 'bili_send_message').length, 0)
+      return { state: 'completed', summary: 'done', error: null, usage }
+    },
+  })
+  try {
+    const result = await f.duty.runDuty({ trigger: 'auto' })
+    assert.deepEqual(result.usage, usage)
+    const sends = f.biliCalls.filter((call) => call.name === 'bili_send_message')
+    assert.equal(sends.length, 1)
+    assert.equal(sends[0].args.receiver_uid, 7)
+    assert.match(sends[0].args.text, /今天推荐 BV1xxxxxxxxx/)
+    assert.match(sends[0].args.text, /Token 消耗/)
+    assert.match(sends[0].args.text, /输入 120/)
+    assert.match(sends[0].args.text, /输出 30/)
+    assert.match(sends[0].args.text, /合计 150/)
+    const task = f.taskStore.get(result.taskId)
+    assert.deepEqual(task.result.usage, usage)
+  } finally { f.cleanup() }
+})
+
+test('deferred duty DM is capped at 500 chars after appending token usage', async () => {
+  const cfg = { ...baseConfig, dmMode: 'only', dmUid: 7, dmOwnerUid: 7 }
+  const usage = { inputTokens: 1, outputTokens: 2, totalTokens: 3 }
+  const f = fixture({
+    cfg,
+    run: async (input) => {
+      const send = f.duty.toolsForRun(cfg).find((tool) => tool.name === 'bili_send_message')
+      await send.execute({ text: 'x'.repeat(500) }, { taskId: input.taskId })
+      return { state: 'completed', summary: 'done', error: null, usage }
+    },
+  })
+  try {
+    await f.duty.runDuty({ trigger: 'auto' })
+    const sent = f.biliCalls.filter((call) => call.name === 'bili_send_message')
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0].args.text.length <= 500)
+    assert.match(sent[0].args.text, /Token 消耗/)
   } finally { f.cleanup() }
 })
 
