@@ -118,6 +118,38 @@ test('prompt tells the model that host appends token usage automatically', () =>
   assert.match(text, /不要.*自行估算|不要.*重复/)
 })
 
+test('prompt states hard min-play floor, soft-ad rules, and score ordering', () => {
+  const text = promptText({ config: { ...baseConfig, minPlay: 8000 } })
+  assert.match(text, /8000/)
+  assert.match(text, /软广|卖课/)
+  assert.match(text, /screen_score/)
+})
+
+test('bili_search duty tool hard-filters low plays and soft ads and returns scored order', async () => {
+  const cfg = { ...baseConfig, minPlay: 8000 }
+  const f = fixture({ cfg })
+  try {
+    f.bilibiliCore.call = async (name, args) => ({
+      ok: true,
+      keyword: args.keyword,
+      count: 3,
+      videos: [
+        { bvid: 'BV1aaaaaaaaa', title: '低播放', play: 500, duration: '5:00', pubdate: 1798000000 },
+        { bvid: 'BV1bbbbbbbbb', title: '卖课：零基础保姆级教程', play: 99999, duration: '5:00', pubdate: 1798000000 },
+        { bvid: 'BV1ccccccccc', title: 'AI Agent 实测', play: 12000, duration: '12:00', pubdate: 1798000000 },
+      ],
+    })
+    const result = await f.duty.toolsForRun(cfg)
+      .find((tool) => tool.name === 'bili_search')
+      .execute({ keyword: 'AI Agent', num: 20 })
+    assert.equal(result.videos.length, 1)
+    assert.equal(result.videos[0].bvid, 'BV1ccccccccc')
+    assert.equal(result.screening.dropped_play, 1)
+    assert.equal(result.screening.dropped_soft_ad, 1)
+    assert.equal(typeof result.videos[0].screen_score, 'number')
+  } finally { f.cleanup() }
+})
+
 // ───────────────────────── persona source ─────────────────────────
 
 test('persona source handles whitespace, literals, trailing-slash home, and bad inputs', () => {

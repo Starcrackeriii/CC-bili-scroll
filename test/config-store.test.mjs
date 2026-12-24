@@ -51,6 +51,7 @@ const EXPECTED_DEFAULTS = {
   searchSort: 'pubdate',
   searchPages: 2,
   fetchPerRound: 8,
+  minPlay: 8000,
   excludeWords: [],
   commentLength: 'medium',
   modelProvider: '',
@@ -161,6 +162,7 @@ test('数字上下界与合法枚举', () => {
     manualCooldownMin: -1,
     searchPages: 0,
     fetchPerRound: 0,
+    minPlay: -5,
     runTimeoutMinutes: 0,
     agentMaxTurns: 0,
     agentMaxToolCalls: -1,
@@ -177,6 +179,7 @@ test('数字上下界与合法枚举', () => {
   assert.equal(low.manualCooldownMin, 0)
   assert.equal(low.searchPages, 1)
   assert.equal(low.fetchPerRound, 1)
+  assert.equal(low.minPlay, 0)
   assert.equal(low.runTimeoutMinutes, 1)
   assert.equal(low.agentMaxTurns, 1)
   assert.equal(low.agentMaxToolCalls, 0)
@@ -194,6 +197,7 @@ test('数字上下界与合法枚举', () => {
     manualCooldownMin: 999,
     searchPages: 999,
     fetchPerRound: 999,
+    minPlay: 3.9,
     runTimeoutMinutes: 999,
     agentMaxTurns: 9999,
     agentMaxToolCalls: 9999,
@@ -210,6 +214,7 @@ test('数字上下界与合法枚举', () => {
   assert.equal(high.manualCooldownMin, 120)
   assert.equal(high.searchPages, 20)
   assert.equal(high.fetchPerRound, 50)
+  assert.equal(high.minPlay, 3)
   assert.equal(high.runTimeoutMinutes, 120)
   assert.equal(high.agentMaxTurns, 200)
   assert.equal(high.agentMaxToolCalls, 2000)

@@ -1084,6 +1084,7 @@ test('bili_run_start persists only an allowlisted safe config snapshot', async (
     searchSort: DEFAULT_CONFIG.searchSort,
     searchPages: DEFAULT_CONFIG.searchPages,
     fetchPerRound: DEFAULT_CONFIG.fetchPerRound,
+    minPlay: DEFAULT_CONFIG.minPlay,
     commentPerRound: 10,
     commentLength: DEFAULT_CONFIG.commentLength,
     replyToComments: true,
