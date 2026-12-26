@@ -52,6 +52,7 @@ const EXPECTED_DEFAULTS = {
   searchPages: 2,
   fetchPerRound: 8,
   minPlay: 8000,
+  watchFollowings: false,
   excludeWords: [],
   commentLength: 'medium',
   modelProvider: '',
@@ -91,6 +92,7 @@ test('无效类型回退到默认值（布尔 / 数字 / 字符串 / 数组 / �
     autoComment: 'true',
     transcribe: 1,
     replyToComments: 'false',
+    watchFollowings: 'true',
     providerSupportsImages: 'true',
     allowInsecureLocalProvider: 1,
     dmWatch: 0,
@@ -120,6 +122,7 @@ test('无效类型回退到默认值（布尔 / 数字 / 字符串 / 数组 / �
   assert.equal(cfg.autoComment, false)
   assert.equal(cfg.transcribe, false)
   assert.equal(cfg.replyToComments, false)
+  assert.equal(cfg.watchFollowings, false)
   assert.equal(cfg.providerSupportsImages, false)
   assert.equal(cfg.allowInsecureLocalProvider, false)
   assert.equal(cfg.dmWatch, true)

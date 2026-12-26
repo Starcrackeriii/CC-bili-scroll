@@ -200,6 +200,43 @@ test('supports multiple tool calls in sequence and aggregates usage', async (t) 
   )
 })
 
+test('aggregates prompt cache hit/miss tokens across provider responses', async (t) => {
+  const f = setup(t, {
+    script: [
+      {
+        assistantMessage: '',
+        toolCalls: [{ id: 'c1', name: 'echo', arguments: {} }],
+        usage: {
+          inputTokens: 10, outputTokens: 2, totalTokens: 12,
+          cacheHitTokens: 6, cacheMissTokens: 4,
+        },
+      },
+      {
+        assistantMessage: 'done',
+        toolCalls: [],
+        usage: {
+          inputTokens: 20, outputTokens: 3, totalTokens: 23,
+          cacheHitTokens: 15, cacheMissTokens: 5,
+        },
+      },
+    ],
+    tools: [toolDef('echo')],
+  })
+  const result = await f.core.run({
+    taskId: f.taskId,
+    messages: USER_MESSAGES,
+    allowedTools: ['echo'],
+  })
+  assert.equal(result.state, 'completed')
+  assert.deepEqual(result.usage, {
+    inputTokens: 30,
+    outputTokens: 5,
+    totalTokens: 35,
+    cacheHitTokens: 21,
+    cacheMissTokens: 9,
+  })
+})
+
 test('malformed tool arguments fail validation without executing the tool', async (t) => {
   const executed = []
   const echo = toolDef('echo', {

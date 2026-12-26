@@ -125,6 +125,95 @@ test('prompt states hard min-play floor, soft-ad rules, and score ordering', () 
   assert.match(text, /screen_score/)
 })
 
+test('prompt and tool registry expose following-UP source only when enabled', () => {
+  const offText = promptText()
+  assert.doesNotMatch(offText, /bili_following_videos/)
+  const onText = promptText({ config: { ...baseConfig, watchFollowings: true } })
+  assert.match(onText, /bili_following_videos/)
+  assert.match(onText, /关注 UP/)
+  const f = fixture()
+  try {
+    const off = f.duty.toolsForRun({ ...baseConfig, watchFollowings: false }).map((tool) => tool.name)
+    assert.equal(off.includes('bili_following_videos'), false)
+    const on = f.duty.toolsForRun({ ...baseConfig, watchFollowings: true }).map((tool) => tool.name)
+    assert.equal(on.includes('bili_following_videos'), true)
+  } finally { f.cleanup() }
+})
+
+test('bili_following_videos merges followed UPs, filters old/low/soft-ad videos, and scores', async () => {
+  const cfg = { ...baseConfig, watchFollowings: true, minPlay: 8000 }
+  const f = fixture({ cfg })
+  const nowSec = Math.floor(Date.parse('2026-11-07T12:00:00.000Z') / 1000)
+  try {
+    f.bilibiliCore.call = async (name, args) => {
+      if (name === 'bili_followings') {
+        return {
+          ok: true,
+          total: 2,
+          followings: [
+            { uid: 101, uname: 'UP One' },
+            { uid: 102, uname: 'UP Two' },
+          ],
+        }
+      }
+      if (name === 'bili_user_videos') {
+        if (args.uid === 101) {
+          return {
+            ok: true,
+            count: 2,
+            videos: [
+              {
+                bvid: 'BV1aaaaaaaaa', title: 'AI Agent 实测深评', play: 50000,
+                duration: '10:00', pubdate: nowSec - 3600, description: '有代码和实测',
+              },
+              {
+                bvid: 'BV1bbbbbbbbb', title: '低播放视频', play: 1000,
+                duration: '10:00', pubdate: nowSec - 3600, description: '',
+              },
+            ],
+          }
+        }
+        return {
+          ok: true,
+          count: 2,
+          videos: [
+            {
+              bvid: 'BV1ccccccccc', title: '旧视频', play: 50000,
+              duration: '10:00', pubdate: nowSec - 10 * 86400, description: '',
+            },
+            {
+              bvid: 'BV1ddddddddd', title: '豆包教程：加微信领取资料', play: 50000,
+              duration: '10:00', pubdate: nowSec - 3600, description: '',
+            },
+          ],
+        }
+      }
+      return { ok: false, error: 'unexpected tool' }
+    }
+    const tool = f.duty.toolsForRun(cfg).find((entry) => entry.name === 'bili_following_videos')
+    const result = await tool.execute({ days: 7, max_ups: 20, per_up: 3 })
+    assert.equal(result.ok, true)
+    assert.equal(result.source, 'following')
+    assert.equal(result.followings_considered, 2)
+    assert.equal(result.skipped_old, 1)
+    assert.deepEqual(result.videos.map((video) => video.bvid), ['BV1aaaaaaaaa'])
+    assert.equal(result.videos[0].author, 'UP One')
+    assert.equal(result.screening.dropped_play, 1)
+    assert.equal(result.screening.dropped_soft_ad, 1)
+    assert.equal(typeof result.videos[0].screen_score, 'number')
+  } finally { f.cleanup() }
+})
+
+test('bili_following_videos gate is re-checked at execute time and fails closed', async () => {
+  const cfg = { ...baseConfig, watchFollowings: true, minPlay: 8000 }
+  const f = fixture({ cfg })
+  try {
+    const tool = f.duty.toolsForRun(cfg).find((entry) => entry.name === 'bili_following_videos')
+    cfg.watchFollowings = false
+    await assert.rejects(tool.execute({}), /disabled/)
+  } finally { f.cleanup() }
+})
+
 test('bili_search duty tool hard-filters low plays and soft ads and returns scored order', async () => {
   const cfg = { ...baseConfig, minPlay: 8000 }
   const f = fixture({ cfg })

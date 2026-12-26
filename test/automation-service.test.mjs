@@ -1643,6 +1643,33 @@ test('duty rounds append token usage to the report and track daily totals', asyn
   })
 })
 
+test('duty rounds accumulate prompt cache hit/miss tokens in state and report', async () => {
+  const usage = {
+    inputTokens: 100,
+    outputTokens: 20,
+    totalTokens: 120,
+    cacheHitTokens: 64,
+    cacheMissTokens: 36,
+  }
+  await withWorld({
+    now: MONDAY_NOON,
+    dutyImpl: async (input, world) => {
+      world.stateStore.appendReport({ day: world.time.day(), text: '### BV1aaaaaaaaa\n值得看' })
+      return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId, usage }
+    },
+  }, async (world) => {
+    const out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    await world.service.waitForIdle()
+    const day = world.time.day()
+    const report = world.stateStore.readReport({ day })
+    assert.match(report, /本轮：输入 100（缓存命中 64 \/ 未命中 36） \/ 输出 20 \/ 合计 120/)
+    const state = world.stateStore.readState()
+    assert.equal(state.tokenUsage.cacheHitTokens, 64)
+    assert.equal(state.tokenUsage.cacheMissTokens, 36)
+  })
+})
+
 test('module rejects missing required dependencies', () => {
   assert.throws(() => createAutomationService({ appHome: '' }), TypeError)
   assert.throws(() => createAutomationService({

@@ -304,7 +304,13 @@ test('合法状态迁移：queued -> running -> completed，时间戳与结果�
   const completed = store.transition(created.task_id, 'completed', {
     summary: '挑出 2 条',
     reportRef: 'out/2026-11-07.md',
-    usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+    usage: {
+      inputTokens: 100,
+      outputTokens: 20,
+      totalTokens: 120,
+      cacheHitTokens: 64,
+      cacheMissTokens: 36,
+    },
   })
   assert.equal(completed.state, 'completed')
   assert.equal(completed.stage, 'completed')
@@ -314,7 +320,13 @@ test('合法状态迁移：queued -> running -> completed，时间戳与结果�
   assert.deepEqual(completed.result, {
     summary: '挑出 2 条',
     report_ref: 'out/2026-11-07.md',
-    usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+    usage: {
+      inputTokens: 100,
+      outputTokens: 20,
+      totalTokens: 120,
+      cacheHitTokens: 64,
+      cacheMissTokens: 36,
+    },
   })
   assert.equal(completed.error, null)
 

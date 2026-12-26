@@ -1120,6 +1120,53 @@ async def bili_user_info(uid: int) -> str:
     }, ensure_ascii=False)
 
 
+# ========== Tool 17b: 当前账号的关注列表 ==========
+
+@tool()
+async def bili_followings(pn: int = 1, ps: int = 50) -> str:
+    """
+    获取当前登录账号关注的 UP 主列表
+
+    Args:
+        pn: 页码，默认1
+        ps: 每页数量，默认50，最多50
+
+    Returns:
+        JSON 格式的关注列表（uid / uname / sign）
+    """
+    cred = get_cred()
+    try:
+        with open(CRED_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        uid = int(data.get("dedeuserid", 0) or 0)
+    except Exception:
+        uid = 0
+    if uid <= 0:
+        return json.dumps({"ok": False, "error": "没有登录凭证，无法读取关注列表"}, ensure_ascii=False)
+    page = max(1, int(pn or 1))
+    size = max(1, min(int(ps or 50), 50))
+    try:
+        u = user.User(uid=uid, credential=cred)
+        result = await u.get_followings(pn=page, ps=size)
+        items = []
+        for it in (result.get("list") or []):
+            items.append({
+                "uid": int(it.get("mid", 0) or 0),
+                "uname": str(it.get("uname", "") or ""),
+                "sign": str(it.get("sign", "") or "")[:100],
+                "face": str(it.get("face", "") or ""),
+            })
+        return json.dumps({
+            "ok": True,
+            "page": page,
+            "total": int(result.get("total", 0) or 0),
+            "count": len(items),
+            "followings": items,
+        }, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"ok": False, "error": f"取关注列表失败：{e}"[:200]}, ensure_ascii=False)
+
+
 # ========== Tool 18: 用户视频列表 ==========
 
 @tool()
@@ -1147,21 +1194,29 @@ async def bili_user_videos(uid: int, pn: int = 1, ps: int = 30, order: str = "pu
     }
     order_enum = order_map.get(order, user.VideoOrder.PUBDATE)
 
-    result = await u.get_videos(pn=pn, ps=ps, order=order_enum, keyword=keyword)
+    try:
+        result = await u.get_videos(pn=max(1, int(pn or 1)), ps=max(1, min(int(ps or 30), 50)), order=order_enum, keyword=keyword or "")
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"ok": False, "error": f"取用户视频失败：{e}"[:200]}, ensure_ascii=False)
     videos = []
     for item in result.get("list", {}).get("vlist", []):
         videos.append({
+            "ok": True,
             "bvid": item.get("bvid", ""),
             "title": item.get("title", ""),
+            "author": item.get("author", ""),
             "play": item.get("play", 0),
             "comment": item.get("comment", 0),
             "created": item.get("created", 0),
+            "pubdate": item.get("created", 0),
             "length": item.get("length", ""),
-            "description": (item.get("description", "") or "")[:100],
+            "duration": item.get("length", ""),
+            "description": (item.get("description", "") or "")[:200],
         })
     return json.dumps({
+        "ok": True,
         "uid": uid,
-        "page": pn,
+        "page": max(1, int(pn or 1)),
         "total": result.get("page", {}).get("count", 0),
         "count": len(videos),
         "videos": videos,

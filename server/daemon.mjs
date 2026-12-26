@@ -74,6 +74,8 @@ export const BILI_CORE_TOOLS = Object.freeze([
   'bili_cover',
   'bili_frames',
   'bili_recommend',
+  'bili_followings',
+  'bili_user_videos',
   'bili_transcribe',
   'bili_transcribe_start',
   'bili_transcribe_result',

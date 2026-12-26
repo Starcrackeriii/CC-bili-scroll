@@ -230,6 +230,30 @@ test('usage normalization: absent usage returns zeroes and missing total is deri
   assert.deepEqual(derived.usage, { inputTokens: 4, outputTokens: 6, totalTokens: 10 })
 })
 
+test('usage normalization preserves prompt cache hit/miss tokens', async () => {
+  const { fetchImpl } = captureFetch(
+    jsonResponse(completion({
+      content: 'ok',
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 10,
+        total_tokens: 110,
+        prompt_cache_hit_tokens: 64,
+        prompt_cache_miss_tokens: 36,
+      },
+    })),
+  )
+  const p = makeProvider(fetchImpl)
+  const result = await p.complete({ messages: [{ role: 'user', content: 'hi' }] })
+  assert.deepEqual(result.usage, {
+    inputTokens: 100,
+    outputTokens: 10,
+    totalTokens: 110,
+    cacheHitTokens: 64,
+    cacheMissTokens: 36,
+  })
+})
+
 test('normalized assistant tool-call and tool result messages map to OpenAI format', async () => {
   const { calls, fetchImpl } = captureFetch(jsonResponse(completion({ content: 'done' })))
   const provider = makeProvider(fetchImpl)
