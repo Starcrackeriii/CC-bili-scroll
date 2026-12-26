@@ -125,6 +125,16 @@ test('prompt states hard min-play floor, soft-ad rules, and score ordering', () 
   assert.match(text, /screen_score/)
 })
 
+test('prompt makes topic direction a hard boundary for report, comments, and DM push', () => {
+  const text = promptText({ config: { ...baseConfig, keywords: ['AI Agent', 'AI Infra'] } })
+  assert.match(text, /选题方向约束/)
+  assert.match(text, /AI Agent、AI Infra/)
+  assert.match(text, /日报/)
+  assert.match(text, /评论/)
+  assert.match(text, /私信/)
+  assert.match(text, /跑题|偏离方向/)
+})
+
 test('prompt and tool registry expose following-UP source only when enabled', () => {
   const offText = promptText()
   assert.doesNotMatch(offText, /bili_following_videos/)
