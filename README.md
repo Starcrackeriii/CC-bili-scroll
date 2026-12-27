@@ -6,8 +6,6 @@
 > 原项目是 DSH 插件（npm 包 `dsh-bili-scroll`）；本仓库是独立版（包名 `cc-bili-scroll`），**不再作为 DSH 插件加载**，也不依赖 DSH/Codex/Claude Code 的会话或模型。
 > Codex、DSH、Claude Code 等都只是标准 MCP 客户端，通过 `cc-bili-scroll mcp-stdio` 接入；定时刷、私信监听和后台任务由常驻 daemon 独立负责。
 
-> 🎬 演示视频：<https://www.bilibili.com/video/[removed-original-demo]/>　·　💬 交流群（QQ）：**[removed-original-group-id]**
-
 ## 相比原项目 dsh-bili-scroll 做了什么改进
 
 ### 1. 运行时与架构：从 DSH 插件变成独立 MCP 服务
@@ -560,14 +558,11 @@ MIT。保留仓库根目录 [LICENSE](LICENSE) 的版权行和 MIT 正文即可�
 
 ## 交流与反馈
 
-- 遇到安装、配置、报错问题可以先在交流群问：**QQ 群 [removed-original-group-id]**。
-- 确认像 bug（可复现、有报错原文）欢迎开 [Issue](https://github.com/Starcrackeriii/CC-bili-scroll/issues/new)：
-  请带上 **版本（`bili_status` / `diagnose` 里的 version）**、**系统（Linux/Windows）**、
+- 本 fork **不维护 QQ 群/交流群，也不提供原项目的群答疑**；请通过本仓库的 [Issue](https://github.com/Starcrackeriii/CC-bili-scroll/issues/new) 反馈问题。
+  提交 Issue 时请带上 **版本（`bili_status` / `diagnose` 里的 version）**、**系统（Linux/Windows）**、
   **部署方式（daemon + 哪个 MCP 客户端）**、**报错原文或 `cc-bili-scroll diagnose` 的脱敏输出**。
   不要把原始 `config.json`、环境文件、令牌或凭证贴到 issue。
 - **想改进它**：欢迎 PR；请一件事一个 PR，方便独立合并与回滚。
 - **二次分发 / 二创**：本仓库是 MIT，允许改、允许再发、允许商用，保留 `LICENSE` 版权行与 MIT 正文即可；
   提一句「基于 cc-bili-scroll 改的」更好。第三方代码与署名见 [NOTICE.md](NOTICE.md)。
-- **演示视频**：<https://www.bilibili.com/video/[removed-original-demo]/>
-
-*反馈请不要去打扰素材作者（上善 / ZipZipPipe 等），他们只管角色形象，不管这个项目。*
+- 原项目的演示视频、发布说明、视频脚本、发版清单等属于上游 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，不属于本 fork 的维护范围。
