@@ -141,6 +141,36 @@ cc-bili-scroll --help                    显示帮助
 
 也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并在临时 app home + 回环临时端口上启动一次 daemon、经 MCP SDK 握手、调用 `bili_status` 后优雅停止，不碰真实数据/凭证）。
 
+### 注册 MCP 客户端（Codex / DSH / Claude Code）
+
+装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`cc-bili-scroll mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先按下面的「启动常驻 daemon」把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
+
+```bash
+# 已把 cc-bili-scroll 放进 PATH（npm link / npm 全局安装）
+# Claude Code（user 范围全局注册）
+claude mcp add --scope user --transport stdio cc-bili-scroll -- cc-bili-scroll mcp-stdio
+
+# Codex CLI
+codex mcp add cc-bili-scroll -- cc-bili-scroll mcp-stdio
+```
+
+未全局安装时，把命令换成 `node /绝对路径/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio`：
+
+```bash
+claude mcp add --scope user --transport stdio cc-bili-scroll -- \
+  node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
+
+codex mcp add cc-bili-scroll -- \
+  node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
+```
+
+- **Claude Code** 也会读取项目根 `.mcp.json`（可写 `"type": "stdio"`、`"command": "node"`、`"args": [...]`，不要提交凭据）；注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
+- **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.cc-bili-scroll]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
+- **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/cc-bili-scroll.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+- 如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。
+
+更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+
 > 旧版 DSH 插件的安装方式已不再适用；旧 DSH 插件用户请先看下面的「从旧 DSH 插件迁移」。
 
 ## 手动安装 Python / uv 依赖（必读）
