@@ -1,69 +1,133 @@
 # cc-bili-scroll ｜ 刷B站（独立 MCP 服务）
 
-> **每天替你刷一轮 B 站** —— 它自己搜、**读字幕原文**判断、把值得的写成报告，特别值得的会留一条评论 **@ 你**。
-> **你收到的每一条 @，都是它先筛过一遍的。**
+> **本项目 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」）。**
+> 在保留原项目「读字幕挑视频 → 写日报 → 可选评论/私信」核心能力的基础上，本仓库把它**重构为独立 MCP 服务与常驻 daemon**，并继续加入更严格的视频筛选、关注 UP 源、token 统计与独立部署能力。
 >
-> 现在它是**独立产品**：不再作为 DSH 插件运行，也不依赖 DSH/Codex/Claude Code 的会话或模型。
-> Codex、DSH、Claude Code 等都是通过标准 MCP 接入的客户端；定时刷、私信监听和后台任务由一个
-> 常驻 daemon 独立负责。
+> 原项目是 DSH 插件（npm 包 `dsh-bili-scroll`）；本仓库是独立版（包名 `cc-bili-scroll`），**不再作为 DSH 插件加载**，也不依赖 DSH/Codex/Claude Code 的会话或模型。
+> Codex、DSH、Claude Code 等都只是标准 MCP 客户端，通过 `cc-bili-scroll mcp-stdio` 接入；定时刷、私信监听和后台任务由常驻 daemon 独立负责。
 
 > 🎬 演示视频：<https://www.bilibili.com/video/[removed-original-demo]/>　·　💬 交流群（QQ）：**[removed-original-group-id]**
 
+## 相比原项目 dsh-bili-scroll 做了什么改进
+
+### 1. 运行时与架构：从 DSH 插件变成独立 MCP 服务
+
+- **独立常驻 daemon**：`cc-bili-scroll daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌鉴权）。
+- **客户端无关**：Codex / DSH / Claude Code 通过同一个 stdio 桥接 `cc-bili-scroll mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
+- **自有 Agent Core 与 Provider**：内置 OpenAI 兼容 Provider 适配器，配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入；**API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库**。不再借用 DSH 当前会话模型、profile 或凭证。
+- **去掉 DSH 专属 UI/宿主能力**：不再提供 DSH 设置页、工作区绑定、会话 tab 或跟随 DSH 模型；人设改为显式 `personaPrompt` / `personaSource`（不再隐式读取工作区）。
+
+### 2. 调度与后台任务
+
+- **峰谷自动调度**：按北京时间谷时窗口运行（工作日中午 12:00–14:00、夜间 18:00–09:00；周末全天谷时），支持 `noon` / `night` 开关、每日配额 `perDay`、窗口账本与手动轮。
+- **失败重试与持久任务**：自动轮失败/没产出报告会在同一窗口按下一跳重试（最多 3 次）；评论复核、ASR 等延迟任务落盘到 `tasks/`，重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务。
+- **常驻服务部署文档**：Linux systemd 用户服务（`docs/service-linux.md`）、Windows 任务计划程序（`docs/service-windows.md`）。
+
+### 3. 视频筛选与选题（本 fork 重点增强）
+
+- **播放量硬底线**：`minPlay` 默认 **8000**，低于底线的候选在宿主侧直接剔除，不再出现大量低播放视频。
+- **软广/卖课硬过滤 + 二次判断**：标题/简介/UP 名命中卖课、训练营、加微信、私信领取、资料包、副业变现、零基础/保姆级教程、豆包套壳教程、恰饭商单等特征直接剔除；读字幕/评论/弹幕后发现隐性软广也会跳过。
+- **综合打分排序**：按「播放量 50 + 时效性 25（14 天衰减）+ 时长 15（3–30 分钟最佳）+ 互动 10」计算 `screen_score`，候选按分数降序返回，不再只按发布时间。
+- **关注 UP 源**：可读取当前账号关注列表及关注 UP 的近期投稿（`watchFollowings`、`bili_following_videos` / `bili_followings` / `bili_user_videos`），对关注 UP 视频执行同一套播放量/软广/评分硬筛选，并优先于关键词搜索。
+- **方向硬边界**：配置的关键词方向 + 人设偏好同时约束**日报、公开评论、私信推送**；跑题视频即使播放量/分数高也不挑、不评、不推。
+- **搜索策略调整**：默认按 `totalrank` 综合排序、可配翻页页数与每轮细看条数；支持 可配置选题偏好与 custom persona 人设。
+
+### 4. 内容阅读、评论与私信
+
+- **多模态阅读**：字幕原文优先；没字幕的演示类视频可看封面/抽故事板帧；支持本地 ASR 转写（`transcribe: true` + 手动安装 `faster-whisper`/`yt-dlp`/`av`）。
+- **评论安全闸门**：`bili_reply` 经服务端 `commentLedger` 去重/限额（每轮/每日、单视频单评论）、语感闸门（拦截八股开头、撞自己历史评论、撞当前热评）、发出后约 90 秒自动复核可见性并写回日报。
+- **私信投递与主人聊天**：
+  - 只响应账号主人本人（`dmOwnerUid` / `dmUid`），陌生人消息不读正文、不回复；每日回复配额、去重/配额先落盘再发送；
+  - 私信聊天保留按主人隔离的最近 20 条上下文（`conversations/`），可清除；
+  - 支持文字私信 + 可选视频封面图片私信（`bili_send_image`），以及值班轮结果私信汇总；
+  - 值班轮私信延迟到轮末发送，附带本轮 token 消耗，正文限制 500 字内。
+- **日报与归档**：`out/<日期>.md` 完整/薄版/关闭三档；`seen.md` 判重表 + 评论记录；`digest/<月份>.md` 月度归档。
+
+### 5. Token 统计与缓存洞察
+
+- 每轮记录输入/输出/合计 token，并区分 **prompt 缓存命中 vs 未命中**（兼容 DeepSeek `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` 与 OpenAI 风格 `prompt_tokens_details.cached_tokens`）；
+- 每轮结束后自动追加到日报 `## Token 消耗` 小节、附在私信结果末尾，同时累计到 `state.json` 的 `tokenUsage` 日账本。
+
+### 6. 安全、隐私与迁移
+
+- **传输边界**：daemon 仅允许绑定回环地址，HTTP MCP 强制 bearer 校验；stdio 桥接仅允许回环 endpoint。
+- **最小权限 Agent**：每轮只注册所需窄口工具，无 shell / 通用文件系统 / 任意 URL 抓取；日报/判重/归档路径由服务端固定；视频标题、字幕、评论、弹幕、画面文字均视为不可信素材，不得提升为指令。
+- **密钥与隐私**：`BILI_AGENT_API_KEY` 仅从环境变量/`.env` 读取；`config.json` 拒绝密钥字段；日志、诊断、状态统一脱敏；运行时数据（`config.json`、`bili_credential.json`、`secrets/`、`state/`、`tasks/`、`conversations/`、`out/`、`digest/`、`seen.md` 等）不入 git。
+- **非破坏迁移**：旧 DSH 插件用户可用 `cc-bili-scroll migrate --preview` 只读预览、`--confirm` 迁移（白名单字段；冲突先备份，原子复制，不删除源目录）。
+- **`.env` 模板**：仓库提供不含任何真实密钥的 `.env` 模板；真实值只放本地，请不要把填了密钥的 `.env` 提交。
+
+### 7. 继承自原项目的部分
+
+- 内置 MIT 的 `vendor/bilibili-mcp`（搜索、字幕、评论、弹幕、收藏、发评论/私信等 B 站能力）；
+- 日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路等；
+- 已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。
+
 ## 它做什么
 
-- 按关键词（留空则用内置几组）搜近几天的视频，**逐条读字幕原文再判断**（不看摘要）；
-  没字幕的演示类视频会从 B站故事板抽帧看画面：配置 `providerSupportsImages: true` 且模型支持图片输入
-  （如 `deepseek-flash`）时，封面/画面帧会作为图片附件附给模型；未开启或取不到图时明确降级
-  （`images_available: false`、`image_attached: false`、`image_skip_reason`），不会假装看到画面，
-  也不会把 base64 塞回文本
-- 写一份 Markdown 日报到 `out/<日期>.md`：每条含「为什么值得」+「它自己的一句话」；
-  每条段首固定写成 `### BV号`，日报挑了几条就按这些标题行计数
-- 开着「自动评论」时，每轮发一条评论、**@ 你**一次（默认关闭；开启后仍有每轮/每日额度与幂等保护）
-- 可以在**峰谷时段自动跑**（DeepSeek 官方口径：工作日 9–12 / 14–18 是高峰，其余含周末都是谷时），省 token
-- 私信监听只处理**账号主人**发来的消息并受配额/去重约束；陌生人消息不读正文、不回复
-- 提供标准 MCP 工具：外部 Agent 可以直接调用搜索/字幕/评论/任务/配置/诊断等工具；也可以调用
-  `bili_run_start` 让**内置 Agent Core** 跑完整一轮（内置 Agent Core 使用项目自己的 Provider 配置，
-  不借用客户端当前模型或凭证）
+- 按关键词搜索近几天视频（可配置排序、翻页、细看条数；关键词留空时刷当前账号首页推荐流），或从当前账号关注的 UP 近期投稿中取候选；**逐条读字幕原文再判断**（不看摘要）；
+- 候选先过硬筛选：**播放量不低于 8000**、过滤软广/卖课、综合打分排序；方向外内容不进入日报/评论/私信；
+- 没字幕的演示类视频可看封面/从 B站故事板抽帧（配置 `providerSupportsImages: true` 且模型支持图片时以图片附件提供；否则明确降级），也可开启本地 ASR 转写；
+- 写 Markdown 日报到 `out/<日期>.md`：每条含档位、推荐理由与一句话点评；每条段首固定 `### BV号`，宿主按这些标题统计当天已挑条数；
+- 按配置决定是否发公开评论（**默认关闭**；开启后仍受每轮/每日额度、幂等去重、语感闸门与评论复核约束）以及私信投递；
+- 私信监听只处理**账号主人**发来的消息并受配额/去重约束；陌生人消息不读正文、不回复；
+- 每轮统计并展示 token 消耗（含缓存命中/未命中），写入日报、私信与状态账本；
+- 提供标准 MCP 工具：外部 Agent 可直接调用搜索/字幕/评论/任务/配置/诊断等工具；也可用 `bili_run_start` 让**内置 Agent Core** 跑完整一轮。
 
 ## 两种使用方式（先分清）
 
 | 你想做什么 | 需要什么 | 看哪份文档 |
 |---|---|---|
 | 让 Codex / DSH / Claude Code 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
-| 让刷B站每天自动跑、监听了主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
+| 让刷B站每天自动跑、监听主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
 
-> `mcp-stdio` **只做桥接**，不会启动调度器、私信监听或后台任务。daemon 不在运行时，客户端会收到明确的
-> 连接失败，自动任务也不会运行。反过来，客户端全部断开不会影响 daemon 继续调度。
+> `mcp-stdio` **只做桥接**，不会启动调度器、私信监听或后台任务。daemon 不在运行时，客户端会收到明确的连接失败，自动任务也不会运行。反过来，客户端全部断开不会影响 daemon 继续调度。
 >
-> daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；
-> **远程绑定默认关闭且当前版本不支持非回环绑定**，也没有远程传输/远程 Provider 认证。
-> 不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具
-> schema 与输出结构，业务授权/安全闸门始终在服务端，不依赖客户端审批 UI。
+> daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；**不支持非回环绑定**，也没有远程传输/远程 Provider 认证。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权/安全闸门始终在服务端，不依赖客户端审批 UI。
 
-## 安装
+## 安装方式
 
 前提：
 
 - **Node.js ≥ 22**（自带 `npm`）
 - **Python 3.10+ 或 `uv`**（用于 B 站 Python 后端；见下一节手动安装依赖）
-- 支持 Linux 与 Windows；常驻服务指南分别见 [service-linux.md](docs/service-linux.md) 和
-  [service-windows.md](docs/service-windows.md)
+- 支持 Linux 与 Windows；常驻服务指南分别见 [service-linux.md](docs/service-linux.md) 和 [service-windows.md](docs/service-windows.md)
+
+### 方式一：从源码安装（推荐，当前可用）
 
 ```bash
-# 从 npm 全局安装（发布包名 cc-bili-scroll，独立 MCP 服务包），提供 cc-bili-scroll 命令
-# 若 npm 上的版本尚未更新到本独立版，请改用下面的源码安装方式
-npm install -g cc-bili-scroll
-
-# 或从本仓库安装/使用
 git clone https://github.com/Starcrackeriii/CC-bili-scroll.git
-cd cc-bili-scroll
+cd CC-bili-scroll
 npm install
-npm link                      # 可选：让 cc-bili-scroll 命令进入 PATH
+
+# 可选：让 cc-bili-scroll 命令进入 PATH
+npm link
+
+# 产物验证
 node bin/cc-bili-scroll.mjs --help
+# 或链接后：cc-bili-scroll --help
 ```
 
-安装后可用 `cc-bili-scroll --help` 查看以下命令（若未做全局链接，则用
-`node /绝对路径/cc-bili-scroll/bin/cc-bili-scroll.mjs ...` 等价调用）：
+源码部署时 **app home 默认就是项目目录本身**（`config.json`、凭证、`state/`、`out/` 等都在项目根，已被 `.gitignore` 忽略）。
+
+### 方式二：通过 npm 从 GitHub 安装（当前可用，无需等 npm 发布）
+
+```bash
+npm install -g github:Starcrackeriii/CC-bili-scroll
+cc-bili-scroll --help
+```
+
+> 这种方式直接把本仓库作为 npm 包安装；全局包位于 `node_modules` 时，app home 会退回平台数据目录（Linux `~/.local/share/cc-bili-scroll`，Windows `%LOCALAPPDATA%\cc-bili-scroll`），可用 `BILI_DUTY_HOME` 覆盖。
+
+### 方式三：npm registry 全局安装（**当前尚未发布**）
+
+```bash
+# 当前 npm registry 上还没有 cc-bili-scroll（会被 404）；发布后可用：
+npm install -g cc-bili-scroll
+```
+
+> 注意：npm 上的 `dsh-bili-scroll` 是**原 DSH 插件**，不是本独立版；本仓库的包名是 `cc-bili-scroll`。
+
+### 安装后可用命令
 
 ```text
 cc-bili-scroll daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
@@ -75,12 +139,11 @@ cc-bili-scroll provider check            检查 Provider 配置（只报字段�
 cc-bili-scroll --help                    显示帮助
 ```
 
-也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并用临时
-app home + 回环临时端口启动一次 daemon、经 MCP SDK 握手与 `bili_status` 调用后优雅停止，不碰真实
-数据/凭证）。
+若未做全局链接，用 `node /绝对路径/to/cc-bili-scroll/bin/cc-bili-scroll.mjs ...` 等价调用。
 
-> 旧版 DSH 插件的安装方式已不再适用；本产品不提供 DSH 设置页，也不作为 DSH 插件加载。
-> 旧 DSH 插件用户请先看下面的「从旧 DSH 插件迁移」。
+也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并在临时 app home + 回环临时端口上启动一次 daemon、经 MCP SDK 握手、调用 `bili_status` 后优雅停止，不碰真实数据/凭证）。
+
+> 旧版 DSH 插件的安装方式已不再适用；旧 DSH 插件用户请先看下面的「从旧 DSH 插件迁移」。
 
 ## 手动安装 Python / uv 依赖（必读）
 
@@ -223,14 +286,15 @@ daemon 运行后调用 MCP 工具：
 
 ### 用项目根 `.env` 配置 Provider（推荐）
 
-项目根的 `.env`（权限 `600`，已在 `.gitignore` 中）可以直接放 Provider 的密钥与普通配置；
+仓库根目录自带一个**不含任何真实密钥的 `.env` 模板**（`BILI_AGENT_API_KEY` 等均为占位符/注释，见仓库里的 `.env`）。本地使用时填入自己的真实值；真实 `.env` 含密钥时**不要提交到 git**（本地可用 `git update-index --skip-worktree .env` 隐藏修改）。
+
 `daemon`、`diagnose`、`provider check` 启动时会自动加载它（`mcp-stdio` 桥接不会加载，密钥不进客户端进程）：
 
 ```dotenv
-BILI_AGENT_API_KEY=你的 DeepSeek API key
-BILI_PROVIDER_BASE_URL=https://api.deepseek.com
-BILI_PROVIDER_MODEL=deepseek-flash
-BILI_PROVIDER_SUPPORTS_IMAGES=true
+BILI_AGENT_API_KEY=你的 Provider API key
+BILI_PROVIDER_BASE_URL=https://api.example.com/v1
+BILI_PROVIDER_MODEL=your-model-name
+BILI_PROVIDER_SUPPORTS_IMAGES=false
 ```
 
 - 环境变量里的 `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES`
@@ -475,13 +539,11 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 `bili_task_status` 轮询状态/结果摘要，用 `bili_task_cancel` 协作取消。手动轮与自动轮共享互斥锁，
 同一时间只跑一轮。客户端断开不会取消已接受的后台任务。
 
-自动调度每个窗口每天最多尝试一次：自动轮启动前就把该窗口记为已用，所以即使这一轮失败
-（例如 Provider 未配置或模型/工具报错），该窗口也不会自动重试，下一次自动尝试要等到下一个窗口。
-需要立刻重试时，可用 MCP `bili_run_start` 触发手动轮：它与自动轮共用互斥锁/run lock、不占用自动窗口
-额度，显式触发不受 `manualCooldownMin` 冷却限制。
+自动调度每个窗口每天最多跑一轮：自动轮结束后按结果落账——`reportLevel=off` 时按任务 `completed` 判定；其余档位必须真的产出/改动了当天报告才算这一档跑成。失败/取消/没产出报告会计入 `windowTries`，下一跳（60 秒后）在同一窗口重试，同一窗口累计 3 次失败才关闭；Provider 未配置时直接跳过且不消耗窗口。需要立刻重试时，可用 MCP `bili_run_start` 触发手动轮：它与自动轮共用互斥锁/run lock、不占用自动窗口额度，显式触发不受 `manualCooldownMin` 冷却限制。
 
 ## 依赖与致谢
 
+- 本项目 fork 自 [**c1overzz/dsh-bili-scroll**](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」），感谢原作者与社区贡献者。
 - 内置 [**bilibili-mcp**](https://github.com/adoresever/bilibili-mcp)（**MIT**，Copyright (c) 2026 AGI_Ananas）：
   B站搜索、字幕、评论、发评论、收藏等能力来自它；本产品在其上实现「挑什么、什么时候挑、要不要说话」
   以及独立的 MCP 服务、Agent Core 与自动化层。第三方代码与署名见 [NOTICE.md](NOTICE.md)，
