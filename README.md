@@ -6,6 +6,8 @@
 
 <p>独立 MCP 服务 + 常驻 daemon · 不绑定 DSH / Codex / Claude Code 会话 · Linux / Windows 通用</p>
 
+<p>本项目 fork 自 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>，在原项目（DSH 插件「刷B站」）基础上完成独立化通用适配、多项改进与功能增强。</p>
+
 <p>
   <a href="https://github.com/Starcrackeriii/CC-bili-scroll/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
   <a href="package.json"><img alt="Node.js >= 22" src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022-43853D?style=flat-square&logo=node.js&logoColor=white"></a>
@@ -20,6 +22,7 @@
   <a href="#install">安装部署</a> ·
   <a href="#features">全部功能</a> ·
   <a href="#tools">MCP 工具</a> ·
+  <a href="#improvements">相对原项目改进</a> ·
   <a href="#config">配置</a> ·
   <a href="#safety">安全边界</a> ·
   <a href="#faq">FAQ</a> ·
@@ -38,7 +41,7 @@
 <a id="overview"></a>
 ## 项目概况
 
-`cc-bili-scroll` fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」），在保留「读字幕挑视频 → 写日报 → 可选评论/私信」核心能力的基础上，把它**重构为独立 MCP 服务与常驻 daemon**，并增加了更严格的视频筛选、关注 UP 源、token 统计、视频打包下载等能力。
+本项目是 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」）的 fork：在保留「读字幕挑视频 → 写日报 → 可选评论/私信」核心能力的基础上，做了**独立化通用适配**，把它**重构为独立 MCP 服务与常驻 daemon**，并增加了更严格的视频筛选、关注 UP 源、token 统计、视频打包下载等改进与增强。通用能力见「[全部功能](#features)」，相对原项目的改进与新增功能单独列在「[基于原项目的改进与新增功能](#improvements)」。
 
 - 本仓库是**独立版**（包名 `cc-bili-scroll`），**不再作为 DSH 插件加载**，也不依赖 DSH / Codex / Claude Code 的会话或模型。
 - Codex、DSH、Claude Code 等都只是标准 MCP 客户端，通过 `cc-bili-scroll mcp-stdio` 接入；定时刷、私信监听、后台任务由常驻 daemon 独立负责。
@@ -76,7 +79,7 @@ flowchart LR
 >
 > daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；**不支持非回环绑定**，也没有远程传输 / 远程 Provider 认证。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权 / 安全闸门始终在服务端，不依赖客户端审批 UI。
 
-**与上游的关系**：本项目 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。详细改动见 [CHANGELOG.md](CHANGELOG.md)，与原项目的差异见下文「[相比原项目做了什么改进](#improvements)」。
+**与上游的关系**：本项目 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。详细改动见 [CHANGELOG.md](CHANGELOG.md)，与原项目的差异见下文「[基于原项目的改进与新增功能](#improvements)」。
 
 <a id="install"></a>
 ## 安装部署
@@ -558,16 +561,37 @@ daemon 运行后调用 MCP 工具：
 - **持久化**：配置/状态/任务/报告原子写入；任务状态固定为 `queued` / `running` / `completed` / `failed` / `cancelled`；重启时中断任务标记为 `failed/interrupted` 或 `cancelled`，不伪造完成。
 
 <a id="improvements"></a>
-### 相比原项目 dsh-bili-scroll 做了什么改进
+## 基于原项目的改进与新增功能
 
-1. **运行时与架构**：从 DSH 插件变成独立 MCP 服务 + 常驻 daemon；客户端无关；自有 Agent Core 与 Provider；去掉 DSH 专属 UI/宿主能力，人设改为显式 `personaPrompt` / `personaSource`。
-2. **调度与后台任务**：峰谷自动调度、失败重试与持久任务、评论复核/ASR 延迟任务落盘可恢复、单实例锁与 run lock、常驻服务部署文档（[Linux](docs/service-linux.md) / [Windows](docs/service-windows.md)）。
-3. **视频筛选与选题**：播放量硬底线 `minPlay=8000`、软广/卖课硬过滤、`screen_score` 综合打分、关注 UP 源、方向硬边界、搜索策略可配。
-4. **内容阅读、评论与私信**：字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人、配额去重、上下文隔离、封面私信。
-5. **新增视频打包下载**：`bili_download_pack_start` / `bili_download_pack_result`，输出标准 video-pack 供其他 AI 理解视频画面与音频。
-6. **Token 统计与缓存洞察**：每轮 token 明细（缓存命中/未命中）写入日报、私信与状态账本。
-7. **安全、隐私与迁移**：回环传输 + bearer 鉴权、最小权限 Agent、密钥只从环境变量读取、日志/诊断统一脱敏、旧 DSH 数据非破坏迁移。
-8. **继承自原项目**：内置 MIT 的 `vendor/bilibili-mcp`；日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路等；已融合 upstream v2.5.4 的修复与回归测试。
+> 上文「[全部功能](#features)」是本产品的通用功能介绍；本节单独说明本 fork 相对原项目 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（DSH 插件「刷B站」）做了哪些通用适配、改进与功能增强。
+
+### 新增功能
+
+- **【新增】视频打包下载（video-pack）**：`bili_download_pack_start` / `bili_download_pack_result` 两个 MCP 工具，用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载并打包成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README，供其他 AI 理解视频画面与音频。
+- **【新增】独立 MCP 服务 + 常驻 daemon**：`cc-bili-scroll daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权）；不再是 DSH 插件。
+- **【新增】自有 Agent Core 与 OpenAI 兼容 Provider**：配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库。
+- **【新增】Token 统计与缓存洞察**：每轮记录输入/输出/合计 token，并区分 prompt 缓存命中 / 未命中，写入日报、私信与状态账本。
+- **【新增】常驻服务部署文档**：Linux systemd 用户服务（[docs/service-linux.md](docs/service-linux.md)）、Windows 任务计划程序（[docs/service-windows.md](docs/service-windows.md)）。
+
+### 通用适配与重构改进
+
+- **客户端无关**：Codex / DSH / Claude Code 等标准 MCP 客户端统一通过 `cc-bili-scroll mcp-stdio` 桥接接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
+- **去掉 DSH 专属 UI/宿主能力**：不再提供 DSH 设置页、工作区绑定、会话 tab 或跟随 DSH 模型；人设改为显式 `personaPrompt` / `personaSource`（不再隐式读取工作区）。
+- **调度与后台任务增强**：峰谷自动调度、失败重试与持久任务；评论复核 / ASR 延迟任务落盘到 `tasks/`，重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务。
+- **视频筛选与选题（本 fork 重点增强）**：
+  - 播放量硬底线 `minPlay` 默认 **8000**；
+  - 软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；
+  - 按「播放量 50 + 时效性 25 + 时长 15 + 互动 10」计算 `screen_score` 综合打分排序；
+  - 关注 UP 源（`watchFollowings`）执行同一套筛选并优先于关键词搜索；
+  - 方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配。
+- **内容阅读、评论与私信增强**：字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人本人、配额去重、上下文隔离、封面图片私信、轮末汇总。
+- **安全、隐私与迁移增强**：daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移。
+
+### 继承自原项目
+
+- 内置 MIT 的 `vendor/bilibili-mcp`：B站搜索、字幕、评论、弹幕、收藏、发评论/私信等能力；
+- 日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路等；
+- 已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。
 
 <a id="tools"></a>
 ## MCP 工具一览
