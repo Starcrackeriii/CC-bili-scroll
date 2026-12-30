@@ -33,6 +33,7 @@ duty.md.new
 charter.sha256
 mcp_server.py
 asr.py
+/pack.py
 favops.py
 duty.log
 .hf-cache/

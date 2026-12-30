@@ -23,6 +23,8 @@ const ALL_TOOL_NAMES = [
   ...REQUIRED_TOOL_NAMES,
   'bili_transcribe_start',
   'bili_transcribe_result',
+  'bili_download_pack_start',
+  'bili_download_pack_result',
 ]
 
 const OPEN_CONFIG = {
@@ -83,6 +85,10 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
         return { ok: true, job_id: 'tj123456-abcd' }
       case 'bili_transcribe_result':
         return { ok: true, state: 'done', text: 'transcript' }
+      case 'bili_download_pack_start':
+        return { ok: true, job_id: 'pk123456-abcd', bvid: args.bvid }
+      case 'bili_download_pack_result':
+        return { ok: true, state: 'done', package_dir: '/tmp/video-BV1aaaaaaaaa-package' }
       default:
         return { ok: true, name, args }
     }
@@ -236,6 +242,8 @@ function validArgs(f) {
     bili_frames: { bvid: BV_A },
     bili_transcribe_start: { bvid: BV_A },
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
+    bili_download_pack_start: { bvid: BV_A },
+    bili_download_pack_result: { job_id: 'pk123456-abcd' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
     bili_send_image: { bvid: BV_A },
@@ -347,6 +355,8 @@ test('missing services return structured service_unavailable errors instead of t
     bili_frames: { bvid: BV_A },
     bili_transcribe_start: { bvid: BV_A },
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
+    bili_download_pack_start: { bvid: BV_A },
+    bili_download_pack_result: { job_id: 'pk123456-abcd' },
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
     bili_send_image: { bvid: BV_A },
@@ -426,7 +436,7 @@ test('bili_search: defaults, clamps num/page, and validates order/keyword', asyn
 
 test('BVID tools reject invalid BVIDs before calling services', async (t) => {
   const f = makeFixture(t)
-  const tools = ['bili_subtitle', 'bili_comments', 'bili_video_info', 'bili_danmaku', 'bili_cover', 'bili_frames', 'bili_transcribe_start']
+  const tools = ['bili_subtitle', 'bili_comments', 'bili_video_info', 'bili_danmaku', 'bili_cover', 'bili_frames', 'bili_transcribe_start', 'bili_download_pack_start']
   const badBvids = ['', 'BV123', 'bv1aaaaaaaaa', 'BV1aaaaaaaaaa', '../BV1aaaaaaaaa', 123, null]
   for (const name of tools) {
     for (const bvid of badBvids) {
@@ -1489,6 +1499,50 @@ test('transcribe tools enforce transcribe + asrInstalled gates and job ID valida
     assert.equal(bad.isError, true, String(jobId))
     assert.equal(bad.structuredContent.error.code, 'invalid_input')
   }
+})
+
+// ───────────────────────── download video-pack ─────────────────────────
+
+test('download_pack tools validate args and forward only validated fields', async (t) => {
+  const f = makeFixture(t)
+  const started = await f.call('bili_download_pack_start', { bvid: ` ${BV_A} ` })
+  assert.equal(started.isError, false)
+  assert.equal(started.structuredContent.job_id, 'pk123456-abcd')
+  assert.deepEqual(f.calls.core.at(-1).args, { bvid: BV_A })
+
+  const withOptions = await f.call('bili_download_pack_start', {
+    bvid: BV_A, out_dir: '  /workspace/aaa  ', lang: 'ja', overwrite: true,
+  })
+  assert.equal(withOptions.isError, false)
+  assert.deepEqual(f.calls.core.at(-1).args, {
+    bvid: BV_A, out_dir: '/workspace/aaa', lang: 'ja', overwrite: true,
+  })
+
+  const result = await f.call('bili_download_pack_result', { job_id: 'pk123456-abcd' })
+  assert.equal(result.isError, false)
+  assert.equal(result.structuredContent.state, 'done')
+  assert.deepEqual(f.calls.core.at(-1).args, { job_id: 'pk123456-abcd' })
+
+  const count = f.calls.core.length
+  for (const bad of [
+    { bvid: BV_A, out_dir: '' },
+    { bvid: BV_A, out_dir: '   ' },
+    { bvid: BV_A, out_dir: 'x'.repeat(1025) },
+    { bvid: BV_A, out_dir: '/tmp/a\nb' },
+    { bvid: BV_A, lang: 'english' },
+    { bvid: BV_A, lang: 'ZH' },
+    { bvid: BV_A, overwrite: 'yes' },
+  ]) {
+    const badRes = await f.call('bili_download_pack_start', bad)
+    assert.equal(badRes.isError, true, JSON.stringify(bad))
+    assert.equal(badRes.structuredContent.error.code, 'invalid_input', JSON.stringify(bad))
+  }
+  for (const jobId of ['', 'bad id!', '../x', 'x'.repeat(129), 123, null]) {
+    const bad = await f.call('bili_download_pack_result', { job_id: jobId })
+    assert.equal(bad.isError, true, String(jobId))
+    assert.equal(bad.structuredContent.error.code, 'invalid_input')
+  }
+  assert.equal(f.calls.core.length, count)
 })
 
 // ───────────────────────── account / login ─────────────────────────

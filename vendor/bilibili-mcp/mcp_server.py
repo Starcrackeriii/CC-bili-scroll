@@ -2090,6 +2090,205 @@ async def bili_transcribe_result(job_id: str) -> str:
         "hint": "还在跑，这一轮先干别的" if job["state"] == "running" else "",
     }, ensure_ascii=False)
 
+# ========== 下载 video-pack（yt-dlp + ffmpeg + 本地转写） ==========
+#
+# ⭐ 标准格式：<out_dir>/<视频名称>-<BV号>-package/
+#     video/<标题> [<BV号>].mp4   原视频（yt-dlp 的原始文件名）
+#     audio/<同名>.m4a            原音轨（AAC 直接复制，无重编码）
+#     frames/frame_%04d.jpg       每 2 秒一帧（1280×720）
+#     contact_sheet.jpg           每 N 秒缩略图 6×4 总览
+#     transcript.txt/.srt/.json   本地 faster-whisper 转写（带时间戳）
+#     bili_subtitle.txt           B站 AI 字幕（有才写）
+#     frames_index.csv / timeline.md / metadata.json / README.md
+#
+# 用 MCP 自己的 venv 里的 yt-dlp 下载；bili_credential.json 临时导出 Netscape
+# cookie 文件（0600）交给 yt-dlp，用完即删。慢活放独立进程（pack.py），
+# 工具立刻返回 job_id，用 bili_download_pack_result 轮询。
+_PACK_JOBS_DIR = DUTY_HOME / "tmp" / "packs"
+_PACK_JOB_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_PACK_LANG_RE = re.compile(r"^(?:auto|[a-z]{2,3})$")
+
+
+def _pack_read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _pack_job_files(job_id: str):
+    d = _PACK_JOBS_DIR
+    return {
+        "job": d / (job_id + ".json"),
+        "pid": d / (job_id + ".pid"),
+        "result": d / (job_id + ".result.json"),
+        "status": d / (job_id + ".status.json"),
+        "log": d / (job_id + ".log"),
+    }
+
+
+@tool()
+async def bili_download_pack_start(bvid: str, out_dir: str = "", lang: str = "auto", overwrite: bool = False) -> str:
+    """
+    开始下载一条 B站视频并打包成标准 video-pack（原视频 + 音频 + 每 2 秒画面帧 +
+    本地音频转写 + B站字幕 + 元数据/README）。立刻返回 job_id，用
+    `bili_download_pack_result(job_id)` 取进度/结果。
+
+    Args:
+        bvid: BV 号（BV + 10 位字母数字）
+        out_dir: 输出目录（默认 MCP 服务工作目录；建议传当前工作区的绝对路径）
+        lang: 本地转写语言（默认 auto；可传 zh / en / ja 等）
+        overwrite: 目标 package 目录已存在时是否覆盖（默认 false）
+
+    Returns:
+        JSON：{"ok": true, "job_id": "...", "bvid": "...", "out_dir": "..."}
+    """
+    denied = _guard("bili_download_pack_start")
+    if denied:
+        return json.dumps({"ok": False, "error": denied}, ensure_ascii=False)
+    bv = str(bvid or "").strip()
+    if not re.fullmatch(r"BV[0-9A-Za-z]{10}", bv):
+        return json.dumps({"ok": False, "error": "参数不对：要给正确的 BV 号（BV + 10 位字母数字）"}, ensure_ascii=False)
+    script = DUTY_HOME / "pack.py"
+    if not script.exists():
+        return json.dumps({"ok": False, "error": "找不到打包脚本：" + str(script)}, ensure_ascii=False)
+    try:
+        import importlib.util
+        if importlib.util.find_spec("yt_dlp") is None:
+            return json.dumps({"ok": False, "error": "当前 Python 环境没有 yt-dlp（请装进 MCP 的 pythonPath 环境）"}, ensure_ascii=False)
+    except Exception as e:
+        return json.dumps({"ok": False, "error": "检查 yt-dlp 依赖失败：" + str(e)}, ensure_ascii=False)
+    import shutil as _shutil
+    if not _shutil.which("ffmpeg"):
+        return json.dumps({"ok": False, "error": "找不到 ffmpeg：合并音视频/抽帧需要 ffmpeg 在 PATH 中"}, ensure_ascii=False)
+    raw_dir = str(out_dir or "").strip()
+    try:
+        base = (Path(raw_dir).expanduser() if raw_dir else Path.cwd()).resolve()
+        base.mkdir(parents=True, exist_ok=True)
+        if not base.is_dir():
+            raise OSError("不是目录")
+    except Exception as e:
+        return json.dumps({"ok": False, "error": "输出目录不可用：" + str(e)}, ensure_ascii=False)
+    lang_val = str(lang or "auto").strip().lower()
+    if not _PACK_LANG_RE.match(lang_val):
+        return json.dumps({"ok": False, "error": "lang 参数不对：填 auto 或 zh/en/ja 这类两到八位小写字母"}, ensure_ascii=False)
+    if not isinstance(overwrite, bool):
+        overwrite = False
+    job_id = ("pk" + _dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + bv[-4:]
+              + "-" + str(random.randint(100, 999)))
+    try:
+        _PACK_JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        return json.dumps({"ok": False, "error": "创建任务目录失败：" + str(e)}, ensure_ascii=False)
+    files = _pack_job_files(job_id)
+    model = os.environ.get("BILI_DUTY_ASR_MODEL", "small")
+    cmd = [
+        sys.executable, str(script), "--bvid", bv, "--out-dir", str(base),
+        "--job-id", job_id, "--jobs-dir", str(_PACK_JOBS_DIR),
+        "--model", model, "--lang", lang_val,
+    ]
+    if overwrite:
+        cmd.append("--overwrite")
+    import subprocess
+    logf = None
+    try:
+        logf = open(files["log"], "ab")
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=logf, stderr=logf,
+            cwd=str(base),
+            env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+            **kwargs,
+        )
+    except Exception as e:
+        return json.dumps({"ok": False, "error": "启动下载进程失败：" + str(e)}, ensure_ascii=False)
+    finally:
+        if logf:
+            try:
+                logf.close()
+            except Exception:
+                pass
+    try:
+        files["pid"].write_text(str(proc.pid), encoding="utf-8")
+        files["job"].write_text(json.dumps({
+            "kind": "pack", "job_id": job_id, "bvid": bv, "out_dir": str(base),
+            "lang": lang_val, "overwrite": overwrite,
+            "started": _dt.datetime.now().timestamp(),
+        }, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return json.dumps({
+        "ok": True,
+        "job_id": job_id,
+        "bvid": bv,
+        "out_dir": str(base),
+        "hint": ("已开始下载打包（后台进程）。稍后用 bili_download_pack_result(job_id) 取结果；"
+                 "完成后输出目录会出现 <视频名称>-<BV号>-package/ 目录。"),
+    }, ensure_ascii=False)
+
+
+@tool()
+async def bili_download_pack_result(job_id: str) -> str:
+    """
+    查询一条 video-pack 下载任务的状态/结果。
+
+    Args:
+        job_id: `bili_download_pack_start` 返回的 job_id
+
+    Returns:
+        JSON：state=running|done|error，以及 package_dir / 文件统计 / warnings 等
+    """
+    denied = _guard("bili_download_pack_result")
+    if denied:
+        return json.dumps({"ok": False, "error": denied}, ensure_ascii=False)
+    jid = str(job_id or "").strip()
+    if not _PACK_JOB_RE.match(jid):
+        return json.dumps({"ok": False, "error": "job_id 格式不对"}, ensure_ascii=False)
+    files = _pack_job_files(jid)
+    res = _pack_read_json(files["result"])
+    if isinstance(res, dict):
+        out = dict(res)
+        ok = bool(out.get("ok", True))
+        out["ok"] = ok
+        out["state"] = "done" if ok else "error"
+        return json.dumps(out, ensure_ascii=False)
+    job = _pack_read_json(files["job"])
+    status = _pack_read_json(files["status"])
+    pid = 0
+    try:
+        if files["pid"].exists():
+            pid = int(files["pid"].read_text(encoding="utf-8").strip() or "0")
+    except Exception:
+        pid = 0
+    if pid and _pid_alive(pid):
+        return json.dumps({
+            "ok": True,
+            "state": "running",
+            "bvid": (job or {}).get("bvid", ""),
+            "stage": (status or {}).get("stage", ""),
+            "message": (status or {}).get("message", ""),
+            "hint": "还在下载打包，稍后再用 bili_download_pack_result(job_id) 查",
+        }, ensure_ascii=False)
+    if job:
+        tail = ""
+        try:
+            if files["log"].exists():
+                tail = files["log"].read_text(encoding="utf-8", errors="replace")[-600:]
+        except Exception:
+            pass
+        return json.dumps({
+            "ok": False,
+            "state": "error",
+            "bvid": (job or {}).get("bvid", ""),
+            "error": "下载打包进程已结束但没有产出结果（可能被中断）",
+            "log_tail": tail,
+        }, ensure_ascii=False)
+    return json.dumps({"ok": False, "state": "unknown", "error": "没有这个 job（可能已过期，或者 id 打错了）"}, ensure_ascii=False)
+
 # ========== Tool 25: 看画面（封面） ==========
 #
 # 图作为 MCP image content 返回，由宿主决定能否进模型上下文。

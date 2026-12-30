@@ -1,3 +1,11 @@
+## 未发布
+
+**新增视频打包下载**：`bili_download_pack_start` / `bili_download_pack_result`。
+
+- 用 MCP 自己 Python 环境里的 yt-dlp 下载视频；登录信息从 `bili_credential.json` 临时导出 Netscape cookie 文件（0600）供 yt-dlp 使用，用完即删。
+- 输出标准 video-pack：`<out_dir>/<视频名称>-<BV号>-package/`，内含 `video/`（原视频，保持 yt-dlp 原始文件名）、`audio/`（同名 `.m4a` 原音轨）、`frames/`（每 2 秒一帧 1280×720）、`contact_sheet.jpg`、`transcript.txt/.srt/.json`（本地 faster-whisper 转写，带时间戳）、`bili_subtitle.txt`（B站字幕，如有）、`frames_index.csv`、`timeline.md`、`metadata.json`、`README.md`。
+- 慢活放独立后台进程 `pack.py`，`start` 立即返回 `job_id`，用 `result` 轮询；支持 `out_dir`（默认 MCP 服务工作目录）、`lang`（转写语言，默认 auto）、`overwrite` 参数。
+
 ## 2.5.0 — 2026-11-04
 
 **这一版主要是把「跑起来会丢东西」和「设置页看不见」这两类收拾干净。**
@@ -640,7 +648,8 @@ Windows 用 `icacls` 断继承（只留当前用户），Linux/macOS 用 `chmod 
 
 **修（同一批用户日志里翻出来的两条）**
 
-- ⭐ **找不到 dsh 时别再硬跑**：以前 esolveDsh() 找不到就退化成裸 dsh 去 spawn ⇒ 那一轮必然失败，
+- ⭐ **找不到 dsh 时别再硬跑**：以前 
+esolveDsh() 找不到就退化成裸 dsh 去 spawn ⇒ 那一轮必然失败，
   日志只留一句 code=1 和一段 'dsh' 不是内部或外部命令 的**乱码**，用户完全不知道该怎么办。
   现在直接**停下来说清楚**（"这一轮没跑：找不到 dsh，请在设置里把「dsh 路径」指到 …"），并照常补一份占位报告；
   「一键升级」同样处理。

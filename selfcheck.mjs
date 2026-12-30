@@ -94,7 +94,7 @@ try {
     }
   }
   check(badImports.length === 0, `运行时 JS 无 DSH/旧入口 import/require（扫描 ${runtimeFiles.length} 个文件）${badImports.length ? `：${badImports.join('; ')}` : ''}`)
-  for (const asset of ['vendor/bilibili-mcp/mcp_server.py', 'lib/asr.py', 'lib/favops.py', 'prompts/duty.md']) {
+  for (const asset of ['vendor/bilibili-mcp/mcp_server.py', 'lib/asr.py', 'lib/pack.py', 'lib/favops.py', 'prompts/duty.md']) {
     check(existsSync(path.join(ROOT, asset)), `包含运行时资源 ${asset}`)
   }
 
