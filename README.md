@@ -2,7 +2,7 @@
 
 <h1>awesome-bilibili-bot</h1>
 
-<p><strong>你的专属刷 B 站机器人：读字幕精选视频 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。</strong></p>
+<p><strong>你的专属刷 B 站机器人：读懂视频精选 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。</strong></p>
 
 <p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：独立 MCP 服务 + 常驻 daemon，可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent，Linux / Windows 通用，并带来通用适配、多项改进与功能增强。</p>
 
