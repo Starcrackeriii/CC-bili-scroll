@@ -1980,3 +1980,23 @@ test('bili_tool_router: call dispatches to the real handler with identical valid
   assert.equal(badDescribe.isError, true)
   assert.equal(badDescribe.structuredContent.error.code, 'invalid_input')
 })
+
+
+test('bili_tool_router: exposure filter supports routerOnly and exposedGroups', async (t) => {
+  const ro = makeFixture(t, { overrides: { routerOnly: true } })
+  assert.deepEqual(ro.defs.map((d) => d.name), ['bili_tool_router'])
+  // 被隐藏的工具仍可经 router 网关调用（参数校验照样生效）
+  const stats = await ro.call('bili_tool_router', { action: 'call', group: 'memory', tool: 'bili_memory_stats', args: {} })
+  assert.equal(stats.isError, false)
+  assert.equal(stats.structuredContent.ok, true)
+  await assert.rejects(() => ro.call('bili_memory_stats', {}), /unknown tool/)
+
+  const grouped = makeFixture(t, { overrides: { exposedGroups: ['memory', 'content'] } })
+  const names = grouped.defs.map((d) => d.name)
+  assert.ok(names.includes('bili_tool_router'))
+  assert.ok(names.includes('bili_memory_search'))
+  assert.ok(names.includes('bili_search'))
+  assert.equal(names.includes('bili_status'), false)
+  assert.equal(names.includes('bili_reply'), false)
+  assert.equal(names.filter((n) => n.startsWith('bili_memory_')).length, 14)
+})

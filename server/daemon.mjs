@@ -1306,7 +1306,12 @@ export async function startDaemon(options = {}) {
       return { action: 'ran', reason: 'ran', taskId: created.task_id, trigger: 'manual' }
     }
     const loginOption = opts.login !== undefined ? opts.login : opts.loginService
+    const exposedGroupsRaw = typeof env.BILI_MCP_EXPOSED_GROUPS === 'string' ? env.BILI_MCP_EXPOSED_GROUPS : ''
+    const exposedGroups = exposedGroupsRaw.split(',').map((x) => x.trim()).filter(Boolean)
+    const routerOnly = isTruthyFlag(env.BILI_MCP_ROUTER_ONLY)
     const toolDefinitions = createToolDefinitions({
+      ...(routerOnly ? { routerOnly: true } : {}),
+      ...(exposedGroups.length ? { exposedGroups } : {}),
       bilibiliCore: core,
       bilibiliActions,
       historyService,

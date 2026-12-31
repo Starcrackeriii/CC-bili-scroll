@@ -198,7 +198,7 @@
 
 当前 49 个工具（完整 schema 以客户端 `tools/list` 为准；全部工具保持独立注册，并额外提供一个**工具路由** `bili_tool_router` 做分组发现与统一调用编排）：
 
-- **工具路由**：`bili_tool_router` — `action: list_groups | list_tools | describe | call`。按分组（`account` / `content` / `media` / `actions` / `tasks` / `history` / `memory` / `system`）列出工具、查看单个工具 schema，或通过 `tool + args` 统一调用组内工具（目标工具自身的参数校验/权限/返回格式完全不变；禁止递归调用 router）。分组只是索引与编排入口，不改变各工具单独暴露的行为。
+- **工具路由**：`bili_tool_router` — `action: list_groups | list_tools | describe | call`。按分组（`account` / `content` / `media` / `actions` / `tasks` / `history` / `memory` / `system`）列出工具、查看单个工具 schema，或通过 `tool + args` 统一调用组内工具（目标工具自身的参数校验/权限/返回格式完全不变；禁止递归调用 router）。默认仍暴露全部工具；如需真正减少 `tools/list` 暴露，可设置环境变量 `BILI_MCP_ROUTER_ONLY=1`（只暴露 router，其余工具经 router 调用）或 `BILI_MCP_EXPOSED_GROUPS=memory,content`（只暴露指定分组 + router）。
 - **账号/登录**：`bili_whoami`、`bili_login_start`、`bili_login_poll`
 - **只读内容**：`bili_search`、`bili_subtitle`、`bili_comments`、`bili_video_info`、`bili_danmaku`、
   `bili_cover`、`bili_frames`、`bili_fav_folders`
