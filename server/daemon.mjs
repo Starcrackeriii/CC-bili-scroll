@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 import { resolveAppHome } from '../lib/app-home.mjs'
 import { loadConfig, normalizeConfig, saveConfig } from '../lib/config-store.mjs'
 import { ensureCharter, ensureHomeFiles } from '../lib/state.mjs'
+import { defaultMemoryDir, ensureMemoryLayout, migrateLegacyMemoryLayout, personaDirOf } from '../lib/memory-layout.mjs'
 import { createBilibiliCore } from '../lib/bilibili-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
@@ -337,7 +338,7 @@ function resolveMemoryDir({ home, env, options }) {
   let raw
   if (options && options.memoryDir !== undefined && options.memoryDir !== null) raw = options.memoryDir
   else raw = typeof source.BILI_MEMORY_DIR === 'string' ? source.BILI_MEMORY_DIR.trim() : ''
-  if (raw === undefined || raw === null || raw === '') return home
+  if (raw === undefined || raw === null || raw === '') return defaultMemoryDir(home)
   if (typeof raw !== 'string' || raw.includes('\0')) {
     throw new DaemonError('invalid_config', 'BILI_MEMORY_DIR must be a non-empty path string')
   }
@@ -885,7 +886,9 @@ export async function startDaemon(options = {}) {
   let memoryDir
   try {
     memoryDir = resolveMemoryDir({ home, env, options: opts })
-    mkdirSync(memoryDir, { recursive: true })
+    mkdirSync(memoryDir, { recursive: true, mode: 0o700 })
+    ensureMemoryLayout(memoryDir)
+    migrateLegacyMemoryLayout({ home, memoryDir, log: (m) => safeLogger.info(m) })
   } catch (error) {
     const wrapped = error instanceof DaemonError
       ? error
@@ -1064,7 +1067,7 @@ export async function startDaemon(options = {}) {
     // 3. 铺运行脚本到 appHome；值班章程（记忆/人设 Markdown）铺到 memoryDir。
     ensureHomeFiles(PACKAGE_ROOT, home, (message) => safeLogger.debug(message))
     ensureCharter(PACKAGE_ROOT, home, (message) => safeLogger.info(message), memoryDir)
-    const charterFile = path.join(memoryDir, 'duty.md')
+    const charterFile = path.join(personaDirOf(memoryDir), 'duty.md')
     const hasCharter = existsSync(charterFile)
 
     // 4. 共享存储与服务。

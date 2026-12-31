@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -32,7 +32,8 @@ function makeFixture(t, { stateStoreFactory, core } = {}) {
 }
 
 function writeSeenTable(appHome, rows) {
-  writeFileSync(join(appHome, 'seen.md'), [
+  mkdirSync(join(appHome, 'memory', 'evidence'), { recursive: true })
+  writeFileSync(join(appHome, 'memory', 'evidence', 'seen.md'), [
     '# 刷B站 · 判重表',
     '',
     '## 评论记录（BV | rpid | root（楼中楼才填） | 时间 | 正文前 20 字）',

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -483,7 +483,8 @@ test('favoriteToday：并发调用被 busy 闸挡住，不重复收藏', async (
 // ───────────────────────── verifyComments ─────────────────────────
 
 function writeCommentSeen(appHome, rows) {
-  writeFileSync(join(appHome, 'seen.md'), [
+  mkdirSync(join(appHome, 'memory', 'evidence'), { recursive: true })
+  writeFileSync(join(appHome, 'memory', 'evidence', 'seen.md'), [
     '## 评论记录（BV | rpid | root（楼中楼才填） | 时间 | 正文前 20 字）',
     '',
     '| BV | rpid | root（楼中楼才填） | 时间 | 正文前 20 字 |',
@@ -610,7 +611,8 @@ test('verifyComments：兼容非表格的评论记录行（parseSeen 语义）',
   const f = makeFixture(t, {
     handlers: { bili_comments: () => ({ comments: [{ rpid: 123456789, like: 1 }] }) },
   })
-  writeFileSync(join(f.appHome, 'seen.md'), `- ${A} 123456789 root=0 2026-11-07\n`, 'utf8')
+  mkdirSync(join(f.appHome, 'memory', 'evidence'), { recursive: true })
+  writeFileSync(join(f.appHome, 'memory', 'evidence', 'seen.md'), `- ${A} 123456789 root=0 2026-11-07\n`, 'utf8')
   const res = await f.actions.verifyComments({ trigger: 'manual' })
   assert.equal(res.checked.length, 1)
   assert.equal(res.checked[0].rpid, 123456789)

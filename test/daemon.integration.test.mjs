@@ -182,7 +182,7 @@ test('daemon starts on an ephemeral loopback port and MCP tool calls reach compo
   assert.equal(existsSync(path.join(appHome, 'mcp_server.py')), true)
   assert.equal(existsSync(path.join(appHome, 'asr.py')), true)
   assert.equal(existsSync(path.join(appHome, 'favops.py')), true)
-  assert.equal(existsSync(path.join(appHome, 'duty.md')), true)
+  assert.equal(existsSync(path.join(appHome, 'memory', 'persona', 'duty.md')), true)
 
   const token = loadOrCreateLocalToken({ appHome })
   assert.equal(JSON.stringify(started).includes(token), false)
@@ -450,15 +450,48 @@ test('BILI_MEMORY_DIR stores memory markdown in a subdirectory inside app home',
   })
   t.after(() => started.stop('test'))
   assert.equal(started.ok, true)
-  assert.equal(existsSync(path.join(appHome, 'memory', 'duty.md')), true)
+  assert.equal(existsSync(path.join(appHome, 'memory', 'persona', 'duty.md')), true)
   assert.equal(existsSync(path.join(appHome, 'duty.md')), false)
   assert.equal(started.stateStore.memoryDir, path.join(appHome, 'memory'))
+  assert.equal(started.stateStore.evidenceDir, path.join(appHome, 'memory', 'evidence'))
+  for (const sub of ['core', 'user', 'episodic', 'semantic', 'procedural', 'candidates', 'index', 'log', 'exports']) {
+    assert.equal(existsSync(path.join(appHome, 'memory', sub)), true, `missing memory/${sub}`)
+  }
   const report = started.stateStore.appendReport({ day: '2026-11-07', text: 'hello' })
-  assert.equal(report, path.join(appHome, 'memory', 'out', '2026-11-07.md'))
+  assert.equal(report, path.join(appHome, 'memory', 'evidence', 'out', '2026-11-07.md'))
   assert.equal(existsSync(report), true)
   const seen = started.stateStore.appendSeen({ day: '2026-11-07', bvid: BV1, title: 't', up: 'u', status: '跳过' })
-  assert.equal(seen, path.join(appHome, 'memory', 'seen.md'))
+  assert.equal(seen, path.join(appHome, 'memory', 'evidence', 'seen.md'))
   assert.equal(existsSync(path.join(appHome, 'seen.md')), false)
+})
+
+test('daemon migrates legacy flat memory files into memory/{persona,evidence}', async (t) => {
+  const appHome = tempHome(t)
+  writeFileSync(path.join(appHome, 'duty.md'), '# legacy charter\n', 'utf8')
+  writeFileSync(path.join(appHome, 'seen.md'), '# legacy seen\n', 'utf8')
+  writeFileSync(path.join(appHome, 'comments.md'), 'legacy comments\n', 'utf8')
+  mkdirSync(path.join(appHome, 'out'), { recursive: true })
+  writeFileSync(path.join(appHome, 'out', '2026-11-06.md'), 'legacy report\n', 'utf8')
+  mkdirSync(path.join(appHome, 'digest'), { recursive: true })
+  writeFileSync(path.join(appHome, 'digest', '2026-11.md'), 'legacy digest\n', 'utf8')
+  const { core } = makeFakeCore()
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  assert.equal(started.ok, true)
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'persona', 'duty.md'), 'utf8'), '# legacy charter\n')
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'seen.md'), 'utf8'), '# legacy seen\n')
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'comments.md'), 'utf8'), 'legacy comments\n')
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'out', '2026-11-06.md'), 'utf8'), 'legacy report\n')
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'digest', '2026-11.md'), 'utf8'), 'legacy digest\n')
+  assert.equal(existsSync(path.join(appHome, 'duty.md')), false)
+  assert.equal(existsSync(path.join(appHome, 'seen.md')), false)
+  assert.equal(existsSync(path.join(appHome, 'out')), false)
 })
 
 test('daemon startup fails cleanly on invalid config', async (t) => {
@@ -866,7 +899,7 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
     return record && record.state === 'completed' ? record : null
   })
   assert.equal(firstTask.result.summary, 'picked one')
-  assert.match(readFileSync(path.join(appHome, 'out', `${FIXED_DAY}.md`), 'utf8'), /BV1aaaaaaaaa/)
+  assert.match(readFileSync(path.join(appHome, 'memory', 'evidence', 'out', `${FIXED_DAY}.md`), 'utf8'), /BV1aaaaaaaaa/)
   await started.automationService.waitForIdle()
 
   assert.equal(provider.calls.length, 2)

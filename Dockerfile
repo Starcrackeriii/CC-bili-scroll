@@ -2,7 +2,7 @@
 #
 # cc-bili-scroll Docker 镜像
 # - 常驻 daemon 监听 0.0.0.0:38473 的 Streamable HTTP MCP 端点（bearer 令牌鉴权）
-# - app home 为 /data（宿主机共享文件夹挂载进来，放 bili_credential.json / config.json / out / state 等）
+# - app home 为 /data（宿主机共享文件夹挂载进来；统一记忆根 /data/memory，含 persona/、evidence/ 与记忆系统预留目录）
 # - 与源码 node 部署功能一致：含 Node ≥22、Python 3.12 等价依赖、ffmpeg、yt-dlp、faster-whisper
 FROM node:22-bookworm-slim
 

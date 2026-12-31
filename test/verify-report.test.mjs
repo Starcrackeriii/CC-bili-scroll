@@ -9,8 +9,8 @@ import { dayKey } from '../lib/state.mjs'
 test('appendVerifyToReport replaces only the verify section and keeps later round content', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bili-verify-report-'))
   try {
-    mkdirSync(join(dir, 'out'), { recursive: true })
-    const file = join(dir, 'out', `${dayKey()}.md`)
+    mkdirSync(join(dir, 'memory', 'evidence', 'out'), { recursive: true })
+    const file = join(dir, 'memory', 'evidence', 'out', `${dayKey()}.md`)
     writeFileSync(file, [
       '# 刷B站日报',
       '',

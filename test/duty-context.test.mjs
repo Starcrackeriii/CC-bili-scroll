@@ -415,7 +415,7 @@ test('delivery and fixed-path tools execute against configured destinations', as
     assert.equal(rows[0].bvid, BVID)
 
     await byName('duty_digest_append').execute({ text: 'digest line', month: '1999-01' })
-    assert.match(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8'), /digest line/)
+    assert.match(readFileSync(join(f.appHome, 'memory', 'evidence', 'digest', '2026-11.md'), 'utf8'), /digest line/)
 
     await byName('bili_reply').execute({ bvid: BVID, text: 'nice', rpid: 0 })
     assert.deepEqual(f.biliCalls.at(-1).args, { bvid: BVID, text: 'nice', rpid: 0 })
@@ -488,7 +488,7 @@ test('fixed-path tools resolve day and month at execute time across rollover', a
     await digest.execute({ text: 'nov 30 digest' })
     await seen.execute({ bvid: BVID, title: 'nov30', up: 'U', status: '挑了' })
     assert.match(f.stateStore.readReport({ day: '2026-11-30' }), /nov 30 report/)
-    assert.match(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8'), /nov 30 digest/)
+    assert.match(readFileSync(join(f.appHome, 'memory', 'evidence', 'digest', '2026-11.md'), 'utf8'), /nov 30 digest/)
 
     now = new Date('2026-12-01T12:00:00.000Z')
     await report.execute({ text: `### ${BVID}\ndec 1 report` })
@@ -496,8 +496,8 @@ test('fixed-path tools resolve day and month at execute time across rollover', a
     await seen.execute({ bvid: BVID, title: 'dec1', up: 'U', status: '跳过' })
     assert.match(f.stateStore.readReport({ day: '2026-12-01' }), /dec 1 report/)
     assert.equal(f.stateStore.readReport({ day: '2026-11-30' }).includes('dec 1 report'), false)
-    assert.match(readFileSync(join(f.appHome, 'digest', '2026-12.md'), 'utf8'), /dec 1 digest/)
-    assert.equal(readFileSync(join(f.appHome, 'digest', '2026-11.md'), 'utf8').includes('dec 1 digest'), false)
+    assert.match(readFileSync(join(f.appHome, 'memory', 'evidence', 'digest', '2026-12.md'), 'utf8'), /dec 1 digest/)
+    assert.equal(readFileSync(join(f.appHome, 'memory', 'evidence', 'digest', '2026-11.md'), 'utf8').includes('dec 1 digest'), false)
     assert.deepEqual(f.stateStore.readSeen({}).map((row) => row.day), ['2026-11-30', '2026-12-01'])
   } finally { f.cleanup() }
 })

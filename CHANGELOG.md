@@ -2,7 +2,7 @@
 
 **新增 Docker 部署（内网 HTTP MCP）**：
 
-- 新增 `BILI_MEMORY_DIR`（默认等于 app home，必须在 app home 内）：把记忆/档案类 Markdown（`duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）集中到子目录；Docker 镜像默认 `/data/memory`，共享文件夹内即 `memory/`；源码 node 部署不设置时布局与行为完全不变。
+- 统一记忆目录结构（源码与 Docker 一致）：`<appHome>/memory/` 为记忆根——`memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）、`memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`），并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录，为记忆系统开发做铺垫；`BILI_MEMORY_DIR` 可覆盖记忆根（必须在 app home 内，默认 `<appHome>/memory`；Docker 镜像默认 `/data/memory`）。daemon 启动时自动把旧布局文件迁移到新子目录（不覆盖、不删除冲突源文件）。
 - 新增 `Dockerfile` / `docker/entrypoint.sh` / `docker-compose.yml` / `.dockerignore`：镜像内置 Node ≥ 22、Python 运行时（含 faster-whisper / yt-dlp / av）与 ffmpeg；容器内 app home 为 `/data`（宿主机共享文件夹挂载，直接读取其中的 `bili_credential.json`，配置/日报/任务/令牌也落在共享目录），默认监听 `0.0.0.0:38473` 的 Streamable HTTP MCP（bearer 令牌鉴权）。
 - daemon 新增显式开关 `BILI_DAEMON_ALLOW_REMOTE=1`：默认仍只允许回环绑定（源码 node 部署与 stdio 桥接行为完全不变），开启后才允许绑定 `0.0.0.0` / 内网 IP；`startMcpHttpServer` 增加 `allowNonLoopback` 参数（默认 `false`）。
 - 更新 README（Docker 部署章节、安全边界、FAQ）与 docs 中的远程访问说明。

@@ -220,13 +220,20 @@
 
 ```text
 ./data/                        # = 容器内 /data（宿主机共享文件夹）
-├── memory/                    # 记忆 / 档案 Markdown（BILI_MEMORY_DIR）
-│   ├── duty.md                # 值班章程 / 人设与行为约定（可编辑，长期设定）
-│   ├── seen.md                # 判重表 / 投放记录
-│   ├── comments.md            # 评论台账
-│   ├── out/YYYY-MM-DD.md      # 每日日报
-│   ├── digest/YYYY-MM.md      # 月度归档
-│   └── reports/*.md           # 旧版 / 迁移的逐条视频笔记（只读）
+├── memory/                    # 统一记忆根（BILI_MEMORY_DIR=/data/memory）
+│   ├── persona/               # 确定性规则 / 人设（不自动改写）
+│   │   ├── duty.md            # 值班章程 / 人设与行为约定（可编辑，长期设定）
+│   │   ├── duty.md.new        # 章程新版（改过时另存，供手动合并）
+│   │   └── charter.sha256     # 章程版本账本
+│   ├── evidence/              # 既有运营台账 / 原始证据源
+│   │   ├── seen.md            # 判重表 / 投放记录
+│   │   ├── comments.md        # 评论台账
+│   │   ├── out/YYYY-MM-DD.md  # 每日日报
+│   │   ├── digest/YYYY-MM.md  # 月度归档
+│   │   └── reports/*.md       # 旧版 / 迁移的逐条视频笔记（只读）
+│   ├── INDEX.md / MEMORY.md   # 记忆系统预留（后续阶段生成）
+│   └── core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
+│                              # 分层记忆系统预留目录（见记忆系统设计文档）
 ├── bili_credential.json       # B 站登录凭证（宿主机已有可直接放进来；没有则扫码登录后写回）
 ├── config.json                # 普通设置（不含明文密钥）
 ├── secrets/local-token        # 本地 MCP bearer 令牌
@@ -241,16 +248,16 @@
 
 | 记忆 / 档案文件（`memory/` 下） | 内容 |
 |---|---|
-| `memory/duty.md` | 值班章程 / 人设与行为约定（长期设定，可直接编辑；首次启动从镜像模板铺过来） |
-| `memory/seen.md` | 看过视频的判重表 / 投放记录 |
-| `memory/comments.md` | 评论台账 |
-| `memory/out/YYYY-MM-DD.md` | 每日日报 |
-| `memory/digest/YYYY-MM.md` | 月度归档 |
-| `memory/reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
+| `memory/persona/duty.md` | 值班章程 / 人设与行为约定（长期设定，可直接编辑；首次启动从镜像模板铺过来） |
+| `memory/evidence/seen.md` | 看过视频的判重表 / 投放记录 |
+| `memory/evidence/comments.md` | 评论台账 |
+| `memory/evidence/out/YYYY-MM-DD.md` | 每日日报 |
+| `memory/evidence/digest/YYYY-MM.md` | 月度归档 |
+| `memory/evidence/reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
 
-**所有与记忆 / 档案相关的 markdown（`duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）都在宿主机共享文件夹的 `memory/` 子目录里**，不会进镜像、不会进 git，容器重建/升级也不丢。如果你有自定义的 memory / 人设 markdown，也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
+**统一记忆结构（源码与 Docker 相同）**：所有与记忆 / 档案相关的 markdown 都在 `<appHome>/memory/` 下——确定性人设/规章放 `memory/persona/`，既有运营台账/证据源放 `memory/evidence/`，并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录为记忆系统开发做铺垫。它们不会进镜像、不会进 git，容器重建/升级也不丢。自定义 memory / 人设 markdown 也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
 
-> 源码 node 部署（不使用 Docker）默认不设置 `BILI_MEMORY_DIR`，记忆/档案文件仍沿用原布局直接放在 app home 根目录，行为完全不变。
+> 源码 node 部署同样默认使用 `<appHome>/memory/`；启动时会自动把旧布局（app home 根目录里的 `duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）迁移到 `memory/persona/` 与 `memory/evidence/`（目标已存在时不覆盖、不删除）。也可用 `BILI_MEMORY_DIR` 覆盖记忆根（必须在 app home 内）。
 
 **权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
 
@@ -739,21 +746,23 @@ app home（默认位置见「[手动安装 Python 依赖](#install-python)」）
   bili_credential.json        # B 站登录凭证（仅当前用户可读；由扫码登录写入）
   secrets/local-token         # 本地 MCP bearer 令牌（daemon/桥接内部使用，绝不打印）
   mcp_server.py / asr.py / pack.py / favops.py   # daemon 启动时铺好的运行时脚本
-  duty.md                     # 可编辑的值班章程（升级规则见下）
   state/state.json            # 运行状态（配额、去重、锁等）
   tasks/<task-id>.json        # 持久化任务记录与状态
   conversations/<owner-key>.json  # 按主人 UID 哈希隔离的有限私信上下文（可清除）
-  out/YYYY-MM-DD.md           # 日报
-  digest/YYYY-MM.md           # 月归档
-  seen.md                     # 判重/投递记录
-  reports/                    # 旧版/迁移的每条视频笔记（独立版只读读取，不再新建）
-  memory/                     # 可选：设置 BILI_MEMORY_DIR=<appHome>/memory 时（Docker 默认），
-                              #   duty.md / seen.md / comments.md / out/ / digest/ / reports/ 都在这里
+  memory/                     # 统一记忆根（BILI_MEMORY_DIR，默认 <appHome>/memory）
+    persona/duty.md           # 可编辑的值班章程（升级规则见下）；另含 duty.md.new / charter.sha256
+    evidence/seen.md          # 判重/投递记录
+    evidence/comments.md      # 评论台账
+    evidence/out/YYYY-MM-DD.md    # 日报
+    evidence/digest/YYYY-MM.md    # 月归档
+    evidence/reports/         # 旧版/迁移的每条视频笔记（独立版只读读取，不再新建）
+    core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
+                              # 分层记忆系统预留目录（见 docs/superpowers/specs 记忆系统设计）
   tmp/                        # 转写结果、下载打包任务状态（tmp/packs/）
   .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
 ```
 
-`BILI_MEMORY_DIR` 环境变量可把「记忆 / 档案类 Markdown」（`duty.md`、`duty.md.new`、`charter.sha256`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）集中到 app home 内的一个子目录（必须在 app home 内；默认等于 app home 本身）。Docker 镜像默认设为 `/data/memory`；源码 node 部署不设置，保持原布局。
+`BILI_MEMORY_DIR` 环境变量可覆盖统一记忆根（必须在 app home 内；默认 `<appHome>/memory`）。记忆/档案类 Markdown 的布局固定为 `memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）与 `memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）；Docker 镜像默认 `/data/memory`，与源码默认结构完全一致。旧布局文件在 daemon 启动时自动迁移。
 
 运行数据、凭证、报告、日志**绝不写进包安装目录**。`duty.md` 的升级规则：你改过的版本会保留，
 新版另存为 `duty.md.new` 由你手动合并；未改过则随升级自动更新（`charter.sha256` 记账）。

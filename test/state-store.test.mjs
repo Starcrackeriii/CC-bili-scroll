@@ -131,7 +131,7 @@ test('appendReport：新文件带日报标题，后续轮次只追加不覆盖',
   const day = '2026-11-07'
 
   const file1 = store.appendReport({ day, text: `### ${BV_A}\n- 第一轮` })
-  assert.equal(file1, join(home, 'out', `${day}.md`))
+  assert.equal(file1, join(home, 'memory', 'evidence', 'out', `${day}.md`))
   assert.equal(typeof file1.then, 'undefined')
   const text1 = store.readReport({ day })
   assert.match(text1, /^# 刷B站日报 2026-11-07\n\n### BV1aaaaaaaaa\n- 第一轮\n$/)
@@ -147,8 +147,8 @@ test('appendReport：已有文件末尾没有换行时补换行，空正文不�
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const day = '2026-11-08'
-  const file = join(home, 'out', `${day}.md`)
-  mkdirSync(join(home, 'out'), { recursive: true })
+  const file = join(home, 'memory', 'evidence', 'out', `${day}.md`)
+  mkdirSync(join(home, 'memory', 'evidence', 'out'), { recursive: true })
   writeFileSync(file, '# 自定义开头\n第一轮没有换行', 'utf8')
 
   assert.equal(store.appendReport({ day, text: '第二轮\n' }), file)
@@ -192,14 +192,15 @@ test('appendReport：拒绝无效日期与路径穿越，不写到 appHome 外',
     assert.throws(() => store.appendReport({ day, text: 'x' }), TypeError, String(day))
   }
   assert.equal(existsSync(join(root, 'evil.md')), false)
-  assert.equal(existsSync(join(home, 'out')), false)
+  assert.equal(existsSync(join(home, 'memory', 'evidence', 'out')), false)
 })
 
 test('appendReport：拒绝符号链接目录逃出 appHome（同步抛错）', { skip: process.platform === 'win32' }, (t) => {
   const { root, home } = tempHome(t)
   const outside = join(root, 'outside')
   mkdirSync(outside, { recursive: true })
-  symlinkSync(outside, join(home, 'out'), 'dir')
+  mkdirSync(join(home, 'memory', 'evidence'), { recursive: true })
+  symlinkSync(outside, join(home, 'memory', 'evidence', 'out'), 'dir')
   const store = createStateStore({ appHome: home })
 
   assert.throws(() => store.appendReport({ day: '2026-11-07', text: 'x' }), /escapes appHome/)
@@ -213,9 +214,9 @@ test('appendDigest：按月追加并保留已有内容；默认月份取时钟',
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home })
 
-  assert.equal(store.appendDigest({ month: '2026-11', text: '第一条 · BV1aaaaaaaaa' }), join(home, 'digest', '2026-11.md'))
+  assert.equal(store.appendDigest({ month: '2026-11', text: '第一条 · BV1aaaaaaaaa' }), join(home, 'memory', 'evidence', 'digest', '2026-11.md'))
   store.appendDigest({ month: '2026-11', text: '第二条 · BV1bbbbbbbbb' })
-  const file = join(home, 'digest', '2026-11.md')
+  const file = join(home, 'memory', 'evidence', 'digest', '2026-11.md')
   assert.equal(readFileSync(file, 'utf8'), '第一条 · BV1aaaaaaaaa\n第二条 · BV1bbbbbbbbb\n')
 
   const timed = createStateStore({ appHome: home, clock })
@@ -230,7 +231,7 @@ test('appendDigest：拒绝无效月份与路径穿越', (t) => {
     assert.throws(() => store.appendDigest({ month, text: 'x' }), TypeError, String(month))
   }
   assert.equal(existsSync(join(root, 'evil.md')), false)
-  assert.equal(existsSync(join(home, 'digest')), false)
+  assert.equal(existsSync(join(home, 'memory', 'evidence', 'digest')), false)
 })
 
 // ───────────────────────── seen.md ─────────────────────────
@@ -246,7 +247,7 @@ test('appendSeen / readSeen：预建兼容表头并追加标准行，支持按 B
     up: 'UP 主',
     status: '挑了（值得看）',
   })
-  assert.equal(file, join(home, 'seen.md'))
+  assert.equal(file, join(home, 'memory', 'evidence', 'seen.md'))
   assert.equal(typeof file.then, 'undefined')
   store.appendSeen({ day: '2026-11-07', bvid: BV_B, title: '标题 B', up: 'UP2', status: '跳过（无字幕）' })
   store.appendSeen({ day: '2026-11-06', bvid: BV_C, title: '标题 C', up: 'UP3', status: '跳过' })
@@ -280,8 +281,8 @@ test('readSeen：缺失返回 []；按注入时钟补全短日期；拒绝非法
 
   store.appendSeen({ bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
   assert.equal(store.readSeen()[0].day, '2026-11-07')
-  const text = readFileSync(join(home, 'seen.md'), 'utf8')
-  writeFileSync(join(home, 'seen.md'), text + '| 11-05 | BV1bbbbbbbbb | B | U2 | 跳过 |\n', 'utf8')
+  const text = readFileSync(join(home, 'memory', 'evidence', 'seen.md'), 'utf8')
+  writeFileSync(join(home, 'memory', 'evidence', 'seen.md'), text + '| 11-05 | BV1bbbbbbbbb | B | U2 | 跳过 |\n', 'utf8')
   assert.equal(store.readSeen({ limit: 1 })[0].day, '2026-11-05')
 
   assert.throws(() => store.readSeen({ bvid: '../BV1aaaaaaaaa' }), TypeError)
@@ -300,7 +301,7 @@ test('appendSeen：拒绝非法 BV / 日期，不落盘', (t) => {
   for (const day of ['2026-02-30', '2026/11/07', '../2026-11-07', '11-07', '']) {
     assert.throws(() => store.appendSeen({ ...base, bvid: BV_A, day }), TypeError, String(day))
   }
-  assert.equal(existsSync(join(home, 'seen.md')), false)
+  assert.equal(existsSync(join(home, 'memory', 'evidence', 'seen.md')), false)
 })
 
 test('重复初始化（多个 store 实例）不会重复写表头', (t) => {
@@ -309,7 +310,7 @@ test('重复初始化（多个 store 实例）不会重复写表头', (t) => {
   const b = createStateStore({ appHome: home })
   a.appendSeen({ day: '2026-11-07', bvid: BV_A, title: 'A', up: 'U', status: '挑了' })
   b.appendSeen({ day: '2026-11-07', bvid: BV_B, title: 'B', up: 'U', status: '跳过' })
-  const text = readFileSync(join(home, 'seen.md'), 'utf8')
+  const text = readFileSync(join(home, 'memory', 'evidence', 'seen.md'), 'utf8')
   assert.equal((text.match(/^# 刷B站 · 判重表/gm) || []).length, 1)
   assert.equal(b.readSeen().length, 2)
 
@@ -344,8 +345,8 @@ test('写方法同步返回普通值；错误一律同步抛出（不返回 Prom
   assert.throws(() => store.appendDigest({ month: '../2026-11', text: 'x' }), TypeError)
   assert.throws(() => store.patchState(null), TypeError)
 
-  mkdirSync(join(home, 'digest', '2026-12.md'), { recursive: true })
-  writeFileSync(join(home, 'digest', '2026-12.md', 'keep'), 'x', 'utf8')
+  mkdirSync(join(home, 'memory', 'evidence', 'digest', '2026-12.md'), { recursive: true })
+  writeFileSync(join(home, 'memory', 'evidence', 'digest', '2026-12.md', 'keep'), 'x', 'utf8')
   assert.throws(() => store.appendDigest({ month: '2026-12', text: 'x' }))
 })
 
@@ -384,11 +385,11 @@ test('连续同步 appendReport / appendSeen / appendDigest 跨 store 实例不�
   assert.equal(rows.length, 20)
   assert.deepEqual(new Set(rows.map((r) => r.bvid)), new Set(Array.from({ length: 20 }, (_, i) => `BV1${String(i).padStart(9, '0')}`)))
 
-  const digest = readFileSync(join(home, 'digest', `${month}.md`), 'utf8')
+  const digest = readFileSync(join(home, 'memory', 'evidence', 'digest', `${month}.md`), 'utf8')
   for (let i = 0; i < 10; i++) {
     assert.equal(digest.split(`归档 ${i}\n`).length - 1, 1)
   }
-  const reportDirFiles = readdirSync(join(home, 'out'))
+  const reportDirFiles = readdirSync(join(home, 'memory', 'evidence', 'out'))
   assert.deepEqual(reportDirFiles, [`${day}.md`])
 })
 
@@ -442,8 +443,8 @@ test('兼容 fixture：历史 out/*.md 可读、可继续追加，且计数规�
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
   const day = '2026-11-07'
-  const file = join(home, 'out', `${day}.md`)
-  mkdirSync(join(home, 'out'), { recursive: true })
+  const file = join(home, 'memory', 'evidence', 'out', `${day}.md`)
+  mkdirSync(join(home, 'memory', 'evidence', 'out'), { recursive: true })
   writeFileSync(file, REPORT_FIXTURE, 'utf8')
 
   const read = store.readReport({ day })
@@ -462,7 +463,8 @@ test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留
   const { home } = tempHome(t)
   const clock = () => new Date(2026, 10, 7, 12, 0, 0)
   const store = createStateStore({ appHome: home, clock })
-  const file = join(home, 'seen.md')
+  const file = join(home, 'memory', 'evidence', 'seen.md')
+  mkdirSync(join(home, 'memory', 'evidence'), { recursive: true })
   writeFileSync(file, SEEN_FIXTURE, 'utf8')
 
   const rows = store.readSeen()
@@ -485,8 +487,8 @@ test('兼容 fixture：历史 seen.md 可解析且只读不改写，追加保留
 test('兼容 fixture：历史 digest/*.md 可继续追加且保留原文', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
-  const file = join(home, 'digest', '2026-11.md')
-  mkdirSync(join(home, 'digest'), { recursive: true })
+  const file = join(home, 'memory', 'evidence', 'digest', '2026-11.md')
+  mkdirSync(join(home, 'memory', 'evidence', 'digest'), { recursive: true })
   writeFileSync(file, DIGEST_FIXTURE, 'utf8')
 
   store.appendDigest({ month: '2026-11', text: '2026-11-07 · BV1aaaaaaaaa · 新条目 · 某UP · 挑了 · https://www.bilibili.com/video/BV1aaaaaaaaa' })

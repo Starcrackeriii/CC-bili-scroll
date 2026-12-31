@@ -114,7 +114,7 @@ def _sim(a: str, b: str) -> float:
 
 def _ledger_path():
     try:
-        return MEMORY_HOME / "comments.md"
+        return EVIDENCE_HOME / "comments.md"
     except Exception:
         return Path(__file__).parent / "comments.md"
 
@@ -1556,8 +1556,10 @@ DUTY_HOME = Path(os.environ.get("BILI_DUTY_HOME") or (Path.home() / ".dsh" / "bi
 _mem_env = os.environ.get("BILI_MEMORY_DIR", "").strip()
 MEMORY_HOME = (
     (Path(_mem_env) if os.path.isabs(_mem_env) else DUTY_HOME / _mem_env)
-    if _mem_env else DUTY_HOME
+    if _mem_env else DUTY_HOME / "memory"
 )
+# 既有运营台账 / 证据源（seen.md、comments.md、out/、digest/）统一放在 memory/evidence/ 下
+EVIDENCE_HOME = MEMORY_HOME / "evidence"
 
 
 def _duty_today() -> str:
@@ -1608,9 +1610,10 @@ def duty_paths() -> str:
     out = {
         "home": str(DUTY_HOME),
         "memory_home": str(MEMORY_HOME),
-        "report": str(MEMORY_HOME / "out" / (_duty_today() + ".md")),
-        "seen": str(MEMORY_HOME / "seen.md"),
-        "digest": str(MEMORY_HOME / "digest" / (_dt.datetime.now().strftime("%Y-%m") + ".md")),
+        "evidence_home": str(EVIDENCE_HOME),
+        "report": str(EVIDENCE_HOME / "out" / (_duty_today() + ".md")),
+        "seen": str(EVIDENCE_HOME / "seen.md"),
+        "digest": str(EVIDENCE_HOME / "digest" / (_dt.datetime.now().strftime("%Y-%m") + ".md")),
     }
     return json.dumps(out, ensure_ascii=False)
 
@@ -1629,7 +1632,7 @@ def duty_report_append(text: str) -> str:
     body = str(text or "").replace("\r\n", "\n").strip()
     if not body:
         return "没写：内容是空的"
-    p = MEMORY_HOME / "out" / (_duty_today() + ".md")
+    p = EVIDENCE_HOME / "out" / (_duty_today() + ".md")
     fresh = not p.exists()
     payload = body + "\n"
     if fresh:
@@ -1657,7 +1660,7 @@ def duty_seen_append(bvid: str, title: str, up: str, status: str, date: str = ""
         return "没写：bvid 是空的"
     d = _duty_norm_date(date)
     row = f"| {_cell(d, 10)} | {_cell(bv, 16)} | {_cell(title)} | {_cell(up, 30)} | {_cell(status, 8)} |\n"
-    return "已追加到 " + _append(MEMORY_HOME / "seen.md", row)
+    return "已追加到 " + _append(EVIDENCE_HOME / "seen.md", row)
 
 
 @tool()
@@ -1672,7 +1675,7 @@ def duty_seen_recent(limit: int = 40, bvid: str = "") -> str:
     Returns:
         表格行（日期 | BV | 标题 | UP | 状态）；空 = 这份表还没内容
     """
-    f = MEMORY_HOME / "seen.md"
+    f = EVIDENCE_HOME / "seen.md"
     if not f.exists():
         return "（判重表还不存在）"
     try:
@@ -1704,7 +1707,7 @@ def duty_digest_append(text: str) -> str:
     body = str(text or "").replace("\r\n", "\n").strip()
     if not body:
         return "没写：内容是空的"
-    p = MEMORY_HOME / "digest" / (_dt.datetime.now().strftime("%Y-%m") + ".md")
+    p = EVIDENCE_HOME / "digest" / (_dt.datetime.now().strftime("%Y-%m") + ".md")
     return "已追加到 " + _append(p, body + "\n")
 
 
