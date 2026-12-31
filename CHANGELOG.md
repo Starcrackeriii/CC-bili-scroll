@@ -1,5 +1,11 @@
 ## 未发布
 
+**新增 Docker 部署（内网 HTTP MCP）**：
+
+- 新增 `Dockerfile` / `docker/entrypoint.sh` / `docker-compose.yml` / `.dockerignore`：镜像内置 Node ≥ 22、Python 运行时（含 faster-whisper / yt-dlp / av）与 ffmpeg；容器内 app home 为 `/data`（宿主机共享文件夹挂载，直接读取其中的 `bili_credential.json`，配置/日报/任务/令牌也落在共享目录），默认监听 `0.0.0.0:38473` 的 Streamable HTTP MCP（bearer 令牌鉴权）。
+- daemon 新增显式开关 `BILI_DAEMON_ALLOW_REMOTE=1`：默认仍只允许回环绑定（源码 node 部署与 stdio 桥接行为完全不变），开启后才允许绑定 `0.0.0.0` / 内网 IP；`startMcpHttpServer` 增加 `allowNonLoopback` 参数（默认 `false`）。
+- 更新 README（Docker 部署章节、安全边界、FAQ）与 docs 中的远程访问说明。
+
 **新增视频打包下载**：`bili_download_pack_start` / `bili_download_pack_result`。
 
 - 用 MCP 自己 Python 环境里的 yt-dlp 下载视频；登录信息从 `bili_credential.json` 临时导出 Netscape cookie 文件（0600）供 yt-dlp 使用，用完即删。

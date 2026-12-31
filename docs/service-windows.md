@@ -6,8 +6,8 @@
 > **说明**：当前版本**没有**提供 Windows Service（`sc.exe create` / `New-Service`）安装器或服务包装器；
 > 本文只使用任务计划程序，不声称支持 Windows Service。
 >
-> 远程绑定默认关闭：daemon 只监听回环地址（默认 `127.0.0.1:38473`，MCP 路径 `/mcp`）；
-> 当前版本不接受非回环 `BILI_DAEMON_HOST`，不要把端口转发或暴露到公网/局域网。
+> 远程绑定默认关闭：daemon 默认只监听回环地址（默认 `127.0.0.1:38473`，MCP 路径 `/mcp`）；
+> 非回环 `BILI_DAEMON_HOST` 默认拒绝，只有显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（例如 Docker / 内网 HTTP MCP 场景）才允许绑定 `0.0.0.0` / 内网 IP，且仍强制 bearer 令牌校验；不要把端口直接暴露到公网。
 >
 > 任务必须以**拥有 B 站凭证与 app home 的同一个 Windows 用户**运行；不要用 SYSTEM 或其他账户，
 > 否则读不到用户目录下的凭证、令牌与环境变量。
@@ -331,8 +331,9 @@ schtasks.exe /Query /TN "cc-bili-scroll daemon" /V /FO LIST
 
 ## 6. 远程访问与安全边界
 
-- daemon 默认监听 `127.0.0.1:38473`（路径 `/mcp`），只接受回环绑定；`BILI_DAEMON_HOST` 设为非回环地址
-  会在启动时失败。当前版本没有远程传输/公网认证，请不要用端口转发或反向代理暴露它。
+- daemon 默认监听 `127.0.0.1:38473`（路径 `/mcp`）；`BILI_DAEMON_HOST` 设为非回环地址默认会在启动时失败，
+  只有显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（如 Docker / 内网 HTTP MCP 场景）才允许绑定 `0.0.0.0` / 内网 IP，
+  且仍需 bearer 令牌；只建议可信内网使用，公网请加 TLS 反代，不提供远程 Provider 认证。
 - stdio 桥接只连接本机回环端点并使用 `<appHome>\secrets\local-token` 的 bearer 令牌；不要把令牌写进
   客户端配置或任务参数。
 - `BILI_AGENT_API_KEY` 只放在用户环境变量或受限文件中；任务计划程序参数/仓库/README 示例中不得出现真实密钥。

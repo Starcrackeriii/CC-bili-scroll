@@ -26,8 +26,9 @@ cc-bili-scroll daemon（唯一常驻服务：调度器、私信监听、Agent Co
 1. 已安装本产品，且 Node.js ≥ 22 可用（`cc-bili-scroll --help` 或 `node <包目录>/bin/cc-bili-scroll.mjs --help` 能运行）。
 2. 常驻 daemon 已经在运行，并且运行在**拥有 B 站凭证与 app home 的同一个系统用户**下。
    - 本机回环地址默认是 `127.0.0.1:38473`，MCP 路径 `/mcp`。
-   - 远程绑定默认关闭；当前版本只接受回环地址（`127.0.0.1`、`localhost`、`::1`），
-     不接受公网/局域网监听，也没有提供远程传输或远程 Provider 认证方式。
+   - 远程绑定默认关闭：默认只接受回环地址（`127.0.0.1`、`localhost`、`::1`）；
+     仅在显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（例如 Docker 部署）后才允许绑定 `0.0.0.0` / 内网 IP，
+     且 HTTP MCP 仍强制 bearer 令牌校验。没有远程 Provider 认证；跨机使用请放在可信内网 / TLS 反代之后。
 3. 已按 [README](../README.md) 手动安装 Python/uv 依赖、完成 B 站扫码登录，并配置了内置 Provider
    （`BILI_AGENT_API_KEY`、`providerBaseUrl`、`providerModel`）。这些都不是客户端配置的一部分。
 
@@ -206,7 +207,7 @@ DSH 在这里是普通的 MCP **客户端**，不再安装旧版 DSH 插件。DS
 - 改完配置后按 DSH 的要求重载配置/重启，并新建一个 Session 再选择该 preset（旧 Session 可能保留旧 generation）。
 - 如果本机使用另一种 MCP 管理界面/插件（例如把多个 server 放在其他配置文件里），填写等价的
   `command`/`args`/`transport: stdio` 即可，不要改成本产品的 HTTP 端点，除非你确实运行了本机 daemon 且使用
-  `BILI_DAEMON_URL` 对应的回环地址。
+  `BILI_DAEMON_URL` 对应的回环地址（或者你明确使用 Docker / 内网 HTTP MCP 部署并配置了 `Authorization: Bearer <token>`）。
 
 ### Windows 客户端提示
 

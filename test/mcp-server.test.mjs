@@ -492,3 +492,21 @@ test('HTTP server helpers validate token and loopback host', async () => {
     /loopback/i,
   )
 })
+
+test('HTTP server allows a non-loopback bind only when explicitly opted in', async () => {
+  const server = createMcpServer({ toolDefinitions: echoDefinitions() })
+  const started = await startMcpHttpServer({
+    server, token: TOKEN, host: '0.0.0.0', port: 0, allowNonLoopback: true,
+  })
+  try {
+    assert.equal(started.host, '0.0.0.0')
+    assert.ok(started.port > 0)
+    assert.match(started.url, /^http:\/\/0\.0\.0\.0:\d+\/mcp$/)
+  } finally {
+    await started.close()
+  }
+  await assert.rejects(
+    () => startMcpHttpServer({ server, token: TOKEN, host: 'not-an-ip', port: 0, allowNonLoopback: true }),
+    /IP address/i,
+  )
+})

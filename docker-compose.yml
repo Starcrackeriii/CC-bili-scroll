@@ -1,0 +1,23 @@
+services:
+  cc-bili-scroll:
+    build: .
+    image: cc-bili-scroll:latest
+    container_name: cc-bili-scroll
+    restart: unless-stopped
+    ports:
+      - "${BILI_DAEMON_PORT:-38473}:38473"
+    volumes:
+      # 宿主机共享文件夹（放 bili_credential.json / config.json / out / state 等；token 在 secrets/local-token）
+      - ./data:/data
+    environment:
+      BILI_DUTY_HOME: /data
+      BILI_DAEMON_HOST: 0.0.0.0
+      BILI_DAEMON_PORT: 38473
+      BILI_DAEMON_ALLOW_REMOTE: "1"
+      BILI_AGENT_API_KEY: ${BILI_AGENT_API_KEY:-}
+      BILI_PROVIDER_BASE_URL: ${BILI_PROVIDER_BASE_URL:-}
+      BILI_PROVIDER_MODEL: ${BILI_PROVIDER_MODEL:-}
+      BILI_PROVIDER_SUPPORTS_IMAGES: ${BILI_PROVIDER_SUPPORTS_IMAGES:-false}
+    # 也可以把 Provider 配置写在 ./data/.env，然后改用：
+    # env_file:
+    #   - ./data/.env

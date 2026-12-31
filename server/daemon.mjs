@@ -257,6 +257,18 @@ function isLoopbackHost(value) {
   return isIP(host) === 4 && host.startsWith('127.')
 }
 
+function isBareIpHost(value) {
+  if (typeof value !== 'string' || value.trim() === '') return false
+  return isIP(value.trim().toLowerCase().replace(/^\[|\]$/g, '')) !== 0
+}
+
+function isTruthyFlag(value) {
+  if (value === true || value === 1) return true
+  if (typeof value === 'number') return value === 1
+  if (typeof value !== 'string') return false
+  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
+}
+
 function readBindConfig({ env, options }) {
   const source = env && typeof env === 'object' ? env : {}
   const pick = (names) => {
@@ -268,8 +280,23 @@ function readBindConfig({ env, options }) {
   }
   const rawHost = options.host !== undefined ? options.host : pick(['BILI_DAEMON_HOST', 'BILI_MCP_HOST'])
   const host = rawHost === undefined ? DEFAULT_MCP_HOST : String(rawHost).trim()
+  const allowRemoteRaw = options.allowRemote !== undefined
+    ? options.allowRemote
+    : pick(['BILI_DAEMON_ALLOW_REMOTE'])
+  const allowNonLoopback = isTruthyFlag(allowRemoteRaw)
   if (!isLoopbackHost(host)) {
-    throw new DaemonError('invalid_config', 'daemon bind host must be a loopback address (127.0.0.1, localhost, or ::1)')
+    if (!allowNonLoopback) {
+      throw new DaemonError(
+        'invalid_config',
+        'daemon bind host must be a loopback address (127.0.0.1, localhost, or ::1); set BILI_DAEMON_ALLOW_REMOTE=1 to allow a non-loopback bind (HTTP MCP bearer token still required)',
+      )
+    }
+    if (!isBareIpHost(host)) {
+      throw new DaemonError(
+        'invalid_config',
+        'daemon bind host must be a valid IP address (e.g. 0.0.0.0, ::, or a LAN IP) when BILI_DAEMON_ALLOW_REMOTE=1',
+      )
+    }
   }
 
   const pickPortValue = () => {
@@ -302,7 +329,7 @@ function readBindConfig({ env, options }) {
   if (!mcpPath.startsWith('/') || mcpPath.includes('?') || mcpPath.includes('#') || /\s/.test(mcpPath)) {
     throw new DaemonError('invalid_config', 'daemon MCP path must start with "/" and contain no query, hash, or whitespace')
   }
-  return { host, port, path: mcpPath }
+  return { host, port, path: mcpPath, allowNonLoopback: allowNonLoopback && !isLoopbackHost(host) }
 }
 
 // ───────────────────────── Provider ─────────────────────────
@@ -1280,6 +1307,7 @@ export async function startDaemon(options = {}) {
         path: bind.path,
         logger: safeLogger,
         httpServerFactory: trackingHttpServerFactory,
+        allowNonLoopback: bind.allowNonLoopback,
       })
       createdHttpServers = []
     } catch (error) {
@@ -1326,8 +1354,18 @@ export async function startDaemon(options = {}) {
         ? `provider: configured (${currentProvider.model} @ ${currentProvider.baseUrl}, images=${currentProvider.supportsImages ? 'on' : 'off'})`
         : `provider: unconfigured (${currentProvider.reasons.join(', ') || 'missing configuration'}); set BILI_AGENT_API_KEY and configure providerBaseUrl/providerModel`,
     ]
+    if (bind.allowNonLoopback) {
+      setupHints.push(
+        `MCP HTTP endpoint (non-loopback bind): ${httpStarted.endpoint} — remote MCP clients must send "Authorization: Bearer <token>" (token in app home secrets/local-token); do not expose to the public internet without TLS/reverse proxy`,
+      )
+    }
 
     safeLogger.info(`daemon listening on ${httpStarted.endpoint}`)
+    if (bind.allowNonLoopback) {
+      safeLogger.warn(
+        `non-loopback MCP HTTP bind enabled on ${httpStarted.host}:${httpStarted.port} (BILI_DAEMON_ALLOW_REMOTE=1); bearer token required, keep it private`,
+      )
+    }
     if (rawLogger) {
       for (const hint of setupHints) safeLogger.info(hint)
     }

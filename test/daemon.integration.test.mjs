@@ -402,6 +402,42 @@ test('login tools save credentials to appHome without returning credential conte
   assert.deepEqual(loginCalls, ['other-key', 'login-key-1'])
 })
 
+test('non-loopback bind requires BILI_DAEMON_ALLOW_REMOTE=1 and still enforces bearer auth', async (t) => {
+  const appHome = tempHome(t)
+  const { core } = makeFakeCore({
+    responses: { bili_check_credential: { logged_in: true, uid: 42, username: 'alice' } },
+  })
+  const { logs, logger } = makeLogger()
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_DAEMON_HOST: '0.0.0.0', BILI_DAEMON_ALLOW_REMOTE: '1' },
+    logger,
+    bilibiliCore: core,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  assert.equal(started.ok, true)
+  assert.equal(started.host, '0.0.0.0')
+  assert.ok(started.port > 0)
+  assert.ok(started.setupHints.some((line) => /non-loopback/i.test(line)))
+  assert.ok(logs.join('\n').includes('non-loopback MCP HTTP bind enabled'))
+  const token = loadOrCreateLocalToken({ appHome })
+  assert.equal(JSON.stringify(started).includes(token), false)
+
+  const endpoint = `http://127.0.0.1:${started.port}/mcp`
+  const client = await connectMcp(t, endpoint, token)
+  const status = await client.callTool({ name: 'bili_status', arguments: {} })
+  assert.equal(status.isError, false)
+  assert.equal(status.structuredContent.ok, true)
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  })
+  assert.equal(res.status, 401)
+})
+
 test('daemon startup fails cleanly on invalid config', async (t) => {
   const appHome = tempHome(t)
   writeFileSync(path.join(appHome, 'config.json'), '{ not valid json', 'utf8')

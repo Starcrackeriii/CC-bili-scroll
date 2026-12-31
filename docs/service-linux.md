@@ -6,8 +6,8 @@
 > 适用场景：需要峰谷定时刷、私信监听和后台任务的无人值守部署。
 > 只让 MCP 客户端临时调用 B 站工具也必须先有常驻 daemon；`mcp-stdio` 只是桥接，不负责调度。
 >
-> 远程绑定默认关闭：daemon 只监听回环地址（默认 `127.0.0.1:38473`，MCP 路径 `/mcp`）。
-> 当前版本不接受非回环 `BILI_DAEMON_HOST`，也不要通过反向代理把它暴露到公网/局域网。
+> 远程绑定默认关闭：daemon 默认只监听回环地址（默认 `127.0.0.1:38473`，MCP 路径 `/mcp`）。
+> 非回环 `BILI_DAEMON_HOST` 默认拒绝，只有显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（例如 Docker / 内网 HTTP MCP 场景）才允许绑定 `0.0.0.0` / 内网 IP，且仍强制 bearer 令牌校验；不要暴露到公网（需要时请加 TLS 反代）。
 
 ## 1. 准备
 
@@ -137,7 +137,7 @@ install -m 600 /dev/null "$HOME/.config/cc-bili-scroll/env"
 BILI_AGENT_API_KEY=replace-with-your-provider-api-key
 # 可选：使用自定义 app home（默认就是项目目录 ~/cc-bili-scroll；EnvironmentFile 内请写绝对路径，不用 %h）
 # BILI_DUTY_HOME=/home/<user>/cc-bili-scroll
-# 可选：改端口（只允许回环地址；改后客户端 BILI_DAEMON_URL 要同步）
+# 可选：改端口（默认只允许回环地址；改后客户端 BILI_DAEMON_URL 要同步）
 # BILI_DAEMON_PORT=38473
 ```
 
@@ -326,8 +326,9 @@ systemctl --user start cc-bili-scroll
 
 ## 8. 关于远程访问与安全边界
 
-- 默认只监听 `127.0.0.1`；`BILI_DAEMON_HOST` 只接受回环地址（`127.0.0.1`、`localhost`、`::1`），
-  非回环会在启动时被拒绝。当前版本不提供远程绑定、公网认证或远程 Provider 接入。
+- 默认只监听 `127.0.0.1`；非回环 `BILI_DAEMON_HOST` 默认在启动时被拒绝，只有显式设置
+  `BILI_DAEMON_ALLOW_REMOTE=1` 后才允许绑定 `0.0.0.0` / 内网 IP（如 Docker 部署），HTTP MCP 仍需 bearer 令牌；
+  只建议在可信内网使用，公网请加 TLS 反代；不提供远程 Provider 认证。
 - Streamable HTTP 端点要求本地 bearer 令牌；令牌在 `<appHome>/secrets/local-token`，权限 0600；
   桥接进程自动读取，不要写进 unit/客户端配置或日志。
 - `BILI_AGENT_API_KEY` 只在 daemon 环境文件中；`config.json` 不含密钥；日志/诊断/状态输出会脱敏。

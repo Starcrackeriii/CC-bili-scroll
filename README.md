@@ -22,6 +22,7 @@
   <a href="#improvements">新增功能模块</a> ·
   <a href="#tools">MCP 工具</a> ·
   <a href="#install">安装部署</a> ·
+  <a href="#docker">Docker 部署</a> ·
   <a href="#config">配置</a> ·
   <a href="#safety">安全边界</a> ·
   <a href="#faq">FAQ</a> ·
@@ -55,9 +56,9 @@
 | **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信 | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
 | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
-| **MCP 服务** | 34 个 MCP 工具；stdio 桥接 + 回环 HTTP MCP（bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon` |
+| **MCP 服务** | 34 个 MCP 工具；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon` |
 | **通用 Agent 客户端** | Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
-| **平台支持** | Linux / Windows；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
+| **平台与部署** | Linux / Windows 源码部署、Docker 部署；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md)、[Docker 部署](#docker) |
 | **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
 | **安全与隐私** | 仅回环监听 + bearer 令牌；密钥只从环境变量 / `.env` 读取；日志/诊断统一脱敏；最小权限 Agent | 见「[安全默认与红线](#safety)」 |
 
@@ -168,6 +169,7 @@
 | **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README；画面、音频、文本按时间轴对齐，结构化程度高，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
 | **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
+| **新增** | **Docker 部署 + 内网 HTTP MCP** | 提供 Dockerfile / docker-compose / 入口脚本；app home 由宿主机共享文件夹挂载（登录凭证与运行数据共享）；显式 `BILI_DAEMON_ALLOW_REMOTE=1` 后可绑定 `0.0.0.0`，内网其他机器上的通用 Agent 用 Streamable HTTP + bearer 令牌接入；源码 node 部署仍默认只监听回环 | [Docker 部署](#docker)、`BILI_DAEMON_ALLOW_REMOTE` |
 | **新增** | **自有 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 的会话或凭据；配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
 | **新增** | **Token 统计与缓存洞察** | 每轮记录输入/输出/合计 token，区分 prompt 缓存命中 / 未命中；写入日报 `## Token 消耗`、私信结果与状态账本 | `bili_status`、日报 |
 | **新增** | **常驻服务部署文档** | Linux systemd 用户服务、Windows 任务计划程序登录启动与失败重启指南 | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
@@ -206,6 +208,7 @@
 |---|---|---|
 | 让 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等 Agent 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
 | 让刷B站每天自动跑、监听主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
+| 在 Docker 中运行，让内网另一台机器上的 Agent 用 HTTP 连接 | Docker 镜像 + 宿主机共享文件夹（凭证/数据）+ HTTP MCP | 见「[Docker 部署](#docker)」 |
 
 ```mermaid
 flowchart LR
@@ -219,7 +222,7 @@ flowchart LR
 
 > `mcp-stdio` **只做桥接**，不会启动调度器、私信监听或后台任务。daemon 不在运行时，客户端会收到明确的连接失败，自动任务也不会运行。反过来，客户端全部断开不会影响 daemon 继续调度。
 >
-> daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；**不支持非回环绑定**，也没有远程传输 / 远程 Provider 认证。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权 / 安全闸门始终在服务端，不依赖客户端审批 UI。
+> daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；非回环绑定默认拒绝，只有显式设置 `BILI_DAEMON_ALLOW_REMOTE=1` 时（例如 Docker 部署，见「[Docker 部署](#docker)」）才允许绑定 `0.0.0.0` / 内网 IP，且仍强制 bearer 令牌校验（无远程 Provider 认证）。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权 / 安全闸门始终在服务端，不依赖客户端审批 UI。
 
 **环境要求：**
 
@@ -524,9 +527,9 @@ cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 
 - daemon 先获取单实例锁（同一 app home 只允许一个实例；重复启动会明确失败）、生成本地令牌、铺运行时脚本与
   章程、启动回环 HTTP MCP，再启动自动化服务（调度器、私信监听、延迟任务恢复）。
-- 监听地址/端口/路径环境变量：`BILI_DAEMON_HOST`（默认 `127.0.0.1`，只允许回环地址）、
+- 监听地址/端口/路径环境变量：`BILI_DAEMON_HOST`（默认 `127.0.0.1`；默认只允许回环地址，显式设置 `BILI_DAEMON_ALLOW_REMOTE=1` 后才允许绑定非回环 IP 如 `0.0.0.0`）、
   `BILI_DAEMON_PORT`（默认 `38473`；`0` 为临时端口，适合测试）、`BILI_DAEMON_PATH`（默认 `/mcp`）。
-  客户端桥接的目标端点用 `BILI_DAEMON_URL`（默认 `http://127.0.0.1:38473/mcp`）。
+  客户端桥接的目标端点用 `BILI_DAEMON_URL`（默认 `http://127.0.0.1:38473/mcp`；stdio 桥接仍只允许回环 endpoint）。
 - 前台运行时 `Ctrl+C`（SIGINT）或 SIGTERM 会优雅停止：停止接受新工作、协作取消并排空在途任务
   （未完成活动任务落为 `cancelled`，不伪造完成）、关闭 HTTP 与 Python 子进程、释放服务锁后退出 0。
 - **没有 `cc-bili-scroll status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
@@ -597,6 +600,78 @@ daemon 运行后调用 MCP 工具：
 - `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
   附带 daemon 状态与任务存储可读性。
 - `bili_diagnose` / CLI `cc-bili-scroll diagnose`：输出脱敏诊断信息。
+
+<a id="docker"></a>
+## Docker 部署（HTTP MCP，供内网其他机器上的 Agent 使用）
+
+源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、34 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
+
+### 1. 准备宿主机共享文件夹
+
+在宿主机准备一个共享目录（例如 `./data`），挂载到容器 `/data`（容器内的 app home / `BILI_DUTY_HOME`）：
+
+- 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进该目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
+- 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
+- 配置 `config.json`、日报 `out/`、判重表 `seen.md`、任务 `tasks/`、私信上下文 `conversations/`、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在这个目录里，容器重建不丢。
+
+**权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
+
+### 2. 构建并启动
+
+```bash
+docker build -t cc-bili-scroll .
+
+docker run -d --name cc-bili-scroll \
+  --restart unless-stopped \
+  -p 38473:38473 \
+  -v "$PWD/data:/data" \
+  -e BILI_AGENT_API_KEY="你的 Provider API key" \
+  -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
+  -e BILI_PROVIDER_MODEL="your-model-name" \
+  cc-bili-scroll
+```
+
+或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
+
+```bash
+docker compose up -d --build
+```
+
+镜像内置：Node ≥ 22、Python 虚拟环境（`vendor/bilibili-mcp/requirements.txt` + `faster-whisper` + `yt-dlp` + `av<17`）、`ffmpeg`；默认环境变量 `BILI_DUTY_HOME=/data`、`BILI_DAEMON_HOST=0.0.0.0`、`BILI_DAEMON_PORT=38473`、`BILI_DAEMON_ALLOW_REMOTE=1`（非回环绑定开关）。
+
+### 3. 在内网其他机器上注册 HTTP MCP
+
+本机 HTTP MCP 端点：`http://<docker 宿主机 IP>:38473/mcp`，请求必须带 `Authorization: Bearer <token>`。供内网其他机器上的 Agent 连接时需要该 token，位于宿主机共享目录 `<共享目录>/secrets/local-token`（首次启动 daemon 时生成，权限 0600；也可以在容器内 `cat /data/secrets/local-token` 查看）。
+
+支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
+
+```bash
+claude mcp add --transport http cc-bili-scroll \
+  http://<docker-host-ip>:38473/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+通用 JSON 配置（字段名因客户端而异）：
+
+```json
+{
+  "mcpServers": {
+    "cc-bili-scroll": {
+      "type": "http",
+      "url": "http://<docker-host-ip>:38473/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","cc-bili-scroll","node","/app/bin/cc-bili-scroll.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
+
+### 4. 安全提示
+
+- HTTP MCP 用 bearer 令牌鉴权，但默认是明文 HTTP：只建议在可信内网使用；需要跨网段/公网时请放在 TLS 反向代理之后（反代需透传 `Authorization` 头）；
+- 不要把 `38473` 端口直接暴露到公网；令牌泄露后在共享目录删除 `secrets/local-token` 并重启容器即可轮换；
+- 镜像不包含任何凭证或 Provider key（`.dockerignore` 已排除运行数据、`.env` 与本地共享目录）。
 
 <a id="config"></a>
 ## 配置与 app home
@@ -697,8 +772,7 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 - **密钥与隐私**：`BILI_AGENT_API_KEY` 只在 daemon 环境；本地令牌在 `<appHome>/secrets/local-token`
   （POSIX 0600）；B 站凭证、私信正文、人设、关键词等不会进入普通日志、诊断或工具状态输出；
   CLI/daemon 错误和日志统一脱敏。
-- **网络与进程边界**：daemon 默认只绑定回环地址，非回环 `BILI_DAEMON_HOST` 会被拒绝；本地 HTTP MCP
-  强制 bearer 令牌校验；stdio 桥接只允许回环 endpoint。当前没有远程绑定/远程认证。
+- **网络与进程边界**：daemon 默认只绑定回环地址；非回环 `BILI_DAEMON_HOST` 默认会被拒绝，仅在显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（如 Docker 部署）时允许绑定 `0.0.0.0` / 内网 IP，并且 HTTP MCP 仍强制 bearer 令牌校验；stdio 桥接只允许回环 endpoint。若需跨机访问，只建议在可信内网使用，暴露到更大网络前请自行加 TLS 反向代理；不要把 38473 直接暴露到公网。
 - **模型权限最小化**：内置 Agent Core 的每一轮只注册所需窄口工具，没有 shell、通用文件读写、
   任意 URL 抓取；输出路径由服务端固定；视频标题/字幕/评论/弹幕/画面文字是不可信素材，不得提升为指令。
 - **健壮持久化**：配置/状态/任务/报告原子写入；任务状态固定为
@@ -716,7 +790,7 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 - **一定要配置模型 API key 吗？** 不配置也能启动 daemon，搜索、字幕、视频打包下载等只读/MCP 工具照常可用；但自动刷、`bili_run_start`、私信回复会明确报 `provider_unconfigured`，不会假装完成或偷偷换模型。
 - **会自动发评论或私信吗？** 默认不会：`autoComment=false`、`mentionName` 为空、私信只处理账号主人本人；所有写操作都要你显式配置并受服务端额度/去重/闸门约束。
 - **支持哪些客户端？** 任意标准 stdio MCP 客户端（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等）通过 `cc-bili-scroll mcp-stdio` 接入；客户端只做桥接，调度与任务在 daemon。
-- **可以远程部署 / 多机访问吗？** 当前只允许本机回环地址 + bearer 令牌，不支持非回环绑定，也没有远程认证。
+- **可以远程部署 / 多机访问吗？** 支持：默认仍只监听本机回环；用 Docker 部署并设置 `BILI_DAEMON_ALLOW_REMOTE=1`（镜像默认开启）后，daemon 监听 `0.0.0.0:38473`，内网其他机器上的 Agent 可用 Streamable HTTP + `Authorization: Bearer <本地令牌>` 连接，令牌从宿主机共享文件夹的 `secrets/local-token` 读取。只建议在可信内网使用，公网请加 TLS 反代；stdio 桥接仍只允许回环 endpoint。
 - **我的数据存在哪里？会上传吗？** 全部落在本机 app home（默认项目目录或平台数据目录）：配置、凭证、日报、任务、私信上下文；除了调用你配置的 Provider 和 B站接口，不上传到任何地方；日志与诊断自动脱敏。
 - **为什么 npm registry 上搜不到？** 当前尚未发布到 npm registry；可用 `npm install -g github:Starcrackeriii/CC-bili-scroll` 或源码安装。
 - **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent；旧数据可用 `cc-bili-scroll migrate` 迁移。
