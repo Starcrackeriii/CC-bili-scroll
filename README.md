@@ -158,6 +158,7 @@
 - 私信聊天保留按主人隔离的最近 20 条上下文（`conversations/`），可用 `bili_dm_context_clear` 清除；
 - 支持文字私信 + 可选视频封面图片私信（`bili_send_image`），收件人固定来自配置；
 - 值班轮私信延迟到轮末发送，附带本轮 token 消耗，正文限制 500 字内；
+- 私信轮询周期：`dmWatchMinutes`（默认 1 分钟；支持 0.25–120，最小 15 秒，过短可能触发 B站频控，建议 0.5 左右）；
 - **私信回复轮的只读查询工具**：主人在私信里让查东西时，DM Agent 可使用只读 `bili_search`、`bili_video_info`、`bili_comments`、`bili_subtitle`、`bili_danmaku`、`bili_cover`、`bili_frames` 与 `memory_search`（均按主人身份与 `dmMode` 二次校验，fail-closed；写操作仍只有固定收件人的 `bili_send_message`，不含评论/图片私信/下载等写工具）。
 
 ### Token 统计与缓存洞察

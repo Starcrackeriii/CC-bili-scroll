@@ -175,7 +175,7 @@ test('数字上下界与合法枚举', () => {
   })
   assert.equal(low.perDay, 0)
   assert.equal(low.commentPerRound, 0)
-  assert.equal(low.dmWatchMinutes, 1)
+  assert.equal(low.dmWatchMinutes, 0.25)
   assert.equal(low.dmReplyPerDay, 0)
   assert.equal(low.dmOwnerUid, 0)
   assert.equal(low.dmUid, 0)
