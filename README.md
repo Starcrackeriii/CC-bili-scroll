@@ -179,7 +179,7 @@ uv pip install --python ./.venv/bin/python -r vendor/bilibili-mcp/requirements.t
 # 4. 在项目根 .env 填入 Provider 配置（BILI_AGENT_API_KEY 等），然后启动 daemon
 node bin/awesome-bilibili-bot.mjs daemon
 
-# 5. 把 MCP 客户端接到桥接入口
+# 5. 把 MCP 客户端接到桥接入口（Claude Code 示例；Codex / DSH / OpenCode 见第 6 步）
 claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
   node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
 ```
@@ -476,32 +476,85 @@ awesome-bilibili-bot daemon listening on http://127.0.0.1:38473/mcp
 
 装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`awesome-bilibili-bot mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
 
+> 如果 `awesome-bilibili-bot` 不在客户端进程的 PATH 里（未 `npm link` / 未全局安装、使用 nvm 或 Windows 桌面客户端等），把下面的命令改成 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio`。Windows 路径在 JSON/TOML/YAML 中用正斜杠或双反斜杠。
+
+**Claude Code**
+
 ```bash
-# 已把 awesome-bilibili-bot 放进 PATH（npm link / npm 全局安装）
-# Claude Code（user 范围全局注册）
 claude mcp add --scope user --transport stdio awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
-
-# Codex CLI
-codex mcp add awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
-```
-
-未全局安装时，把命令换成 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio`：
-
-```bash
+# 未全局安装时：
 claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
   node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
+```
 
+也可写入项目根 `.mcp.json`（`"type": "stdio"` + `"command": "node"` + `"args": [...]`，不要提交凭据），注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
+
+**Codex CLI**
+
+```bash
+codex mcp add awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
+# 未全局安装时：
 codex mcp add awesome-bilibili-bot -- \
   node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
 ```
 
-- **Claude Code** 也会读取项目根 `.mcp.json`（可写 `"type": "stdio"`、`"command": "node"`、`"args": [...]`，不要提交凭据）；注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
-- **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.awesome-bilibili-bot]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
-- **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/awesome-bilibili-bot.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
-- **OpenCode / Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**：在客户端的 MCP 配置里用同样的入口即可 —— `command` 填 `awesome-bilibili-bot`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs", "mcp-stdio"]`（各客户端的字段名/配置文件位置不同，以各自文档为准）。
-- 如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。
+或编辑 `~/.codex/config.toml`：
 
-更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+```toml
+[mcp_servers.awesome-bilibili-bot]
+command = "node"
+args = ["/absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs", "mcp-stdio"]
+startup_timeout_sec = 20
+tool_timeout_sec = 120
+```
+
+修改后用 `codex mcp list` 或 TUI 内 `/mcp` 检查。
+
+**DSH（DeepSeek Harness）**
+
+DSH 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）。在 profile 的 `cordis.patch.yml` 里添加：
+
+```yaml
+- insert:
+    - id: mcp-awesome-bilibili-bot
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: awesome-bilibili-bot
+        transport: stdio
+        command: node
+        args: ['/absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs', 'mcp-stdio']
+        toolCallTimeoutMs: 120000
+        failOnStartupError: true
+```
+
+改完按 DSH 要求重载配置并新建 Session；若已把命令加入 PATH，`command` 可写 `awesome-bilibili-bot`，`args` 写 `['mcp-stdio']`。完整说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+
+**OpenCode**
+
+编辑 `opencode.json`（项目级或全局 `~/.config/opencode/opencode.json`）：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "awesome-bilibili-bot": {
+      "type": "local",
+      "command": [
+        "node",
+        "/absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs",
+        "mcp-stdio"
+      ],
+      "enabled": true
+    }
+  }
+}
+```
+
+**Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**
+
+在客户端的 MCP 配置里用同样的入口：`command` 填 `awesome-bilibili-bot`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs", "mcp-stdio"]`（字段名与配置文件位置以各客户端文档为准）。
+
+如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
 
 > 旧版 DSH 插件的安装方式已不再适用；旧 DSH 插件用户请先看下面的「[从旧 DSH 插件迁移](#migrate)」。
 
