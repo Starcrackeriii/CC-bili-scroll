@@ -18,7 +18,6 @@
 <p>
   <a href="#features">功能与支持模块</a> ·
   <a href="#improvements">新增功能模块</a> ·
-  <a href="#tools">MCP 工具</a> ·
   <a href="#install">安装部署</a> ·
   <a href="#docker">Docker 部署</a> ·
   <a href="#config">配置</a> ·
@@ -77,30 +76,6 @@
 | **改进** | **内容阅读、评论与私信** | 字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人本人、配额去重、上下文隔离、封面图片私信、轮末汇总；去掉 DSH 专属 UI/宿主能力，人设改为显式 `personaPrompt` / `personaSource` | `bili_frames`、`bili_transcribe_*`、`bili_reply`、`bili_send_message`、`bili_send_image` |
 | **改进** | **安全、隐私与迁移** | daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移 | `bili_check`、`bili_diagnose`、`awesome-bilibili-bot migrate` |
 | **继承** | **原项目基础能力** | 内置 MIT 的 `vendor/bilibili-mcp`（搜索、字幕、评论、弹幕、收藏、发评论/私信等）；日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试 | — |
-
-<a id="tools"></a>
-## MCP 工具一览
-
-当前 52 个工具（完整 schema 以客户端 `tools/list` 为准；全部工具保持独立注册，并额外提供一个**工具路由** `bili_tool_router` 做分组发现与统一调用编排）：
-
-- **工具路由**：`bili_tool_router` — `action: list_groups | list_tools | describe | call`。按分组（`account` / `content` / `user` / `media` / `actions` / `tasks` / `history` / `memory` / `system`；`user` 含 `bili_query_up` / `bili_follow_up`）列出工具、查看单个工具 schema，或通过 `tool + args` 统一调用组内工具（目标工具自身的参数校验/权限/返回格式完全不变；禁止递归调用 router）。默认仍暴露全部工具；如需真正减少 `tools/list` 暴露，可设置环境变量 `BILI_MCP_ROUTER_ONLY=1`（只暴露 router，其余工具经 router 调用）或 `BILI_MCP_EXPOSED_GROUPS=memory,content`（只暴露指定分组 + router）。
-- **账号/登录**：`bili_whoami`、`bili_login_start`、`bili_login_poll`
-- **只读内容**：`bili_search`、`bili_subtitle`、`bili_comments`、`bili_video_info`、`bili_danmaku`、
-  `bili_cover`、`bili_frames`、`bili_fav_folders`
-- **UP 主查询**：`bili_query_up`（`uid` 或自然语言 `query` 二选一；默认返回综合播放量+时效的候选视频；`limit` 1–20 默认 5；`keyword` 可选过滤）
-- **UP 主关注**：`bili_follow_up`（`uid` 或自然语言 `query` 二选一；`unfollow` 可选 true=取关，默认关注；写操作，会修改当前登录账号的关注关系；仅作为 MCP 显式工具，不注册进自动值班/私信 Agent）
-- **本地转写**：`bili_transcribe_start`、`bili_transcribe_result`（需 `transcribe=true` 且安装 ASR 依赖）
-- **视频打包下载**：`bili_download_pack_start`、`bili_download_pack_result`（标准 video-pack，见上文）
-- **长期记忆**：`bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`、`bili_memory_consolidate`、`bili_memory_reflect`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export`
-- **受闸门写操作**：`bili_reply`、`bili_send_message`、`bili_send_image`（视频封面图片私信，收件人固定）、`bili_fav_today`
-- **整轮任务**：`bili_run_start`、`bili_task_status`、`bili_task_cancel`
-- **历史/报告**：`bili_report_get`、`bili_watched_list`、`bili_dm_context_clear`
-- **配置/状态/诊断**：`bili_status`、`bili_config_get`、`bili_config_update`、`bili_setup`、`bili_check`、
-  `bili_diagnose`、`bili_selfcheck`、`bili_verify`、`bili_update_check`
-
-调用 `bili_run_start` 会启动一轮内置 Agent Core 任务并立即返回持久化 `taskId`（`queued`）；用
-`bili_task_status` 轮询状态/结果摘要，用 `bili_task_cancel` 协作取消。手动轮与自动轮共享互斥锁，
-同一时间只跑一轮。客户端断开不会取消已接受的后台任务。
 
 <a id="install"></a>
 ## 安装部署
