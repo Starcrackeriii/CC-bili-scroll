@@ -7,7 +7,7 @@ services:
     ports:
       - "${BILI_DAEMON_PORT:-38473}:38473"
     volumes:
-      # 宿主机共享文件夹（放 bili_credential.json / config.json / out / state 等；token 在 secrets/local-token）
+      # 宿主机共享文件夹（bili_credential.json / config.json / duty.md / seen.md / comments.md / out / digest / state 等；token 在 secrets/local-token）
       - ./data:/data
     environment:
       BILI_DUTY_HOME: /data

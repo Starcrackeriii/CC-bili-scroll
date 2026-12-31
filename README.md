@@ -222,6 +222,20 @@
 - 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
 - 配置 `config.json`、日报 `out/`、判重表 `seen.md`、任务 `tasks/`、私信上下文 `conversations/`、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在这个目录里，容器重建不丢。
 
+**所有与记忆 / 档案相关的 markdown 都存放在宿主机共享文件夹（容器内 `/data`）中**，不会进镜像、不会进 git，容器重建/升级也不丢：
+
+| 文件 / 目录 | 内容 |
+|---|---|
+| `duty.md` | 值班章程 / 人设与行为约定（长期设定，可直接编辑；首次启动从镜像模板铺到共享目录） |
+| `seen.md` | 看过视频的判重表 / 投放记录 |
+| `comments.md` | 评论台账 |
+| `out/YYYY-MM-DD.md` | 每日日报 |
+| `digest/YYYY-MM.md` | 月度归档 |
+| `reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
+| `conversations/*.json` | 按主人隔离的私信上下文（非 markdown，同样在共享目录） |
+
+如果你有自定义的 memory / 人设 markdown（例如 `memory/` 目录），也可以放进共享文件夹，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
+
 **权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
 
 #### 2. 构建并启动
