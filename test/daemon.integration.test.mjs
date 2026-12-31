@@ -16,7 +16,7 @@ import { acquireServiceLock } from '../lib/service-lock.mjs'
 import { dayKey } from '../lib/state.mjs'
 import { REQUIRED_TOOL_NAMES } from '../lib/mcp-tool-definitions.mjs'
 import { startDaemon, createDaemonConfigStore } from '../server/daemon.mjs'
-import { main as cliMain, parseCliArgs } from '../bin/cc-bili-scroll.mjs'
+import { main as cliMain, parseCliArgs } from '../bin/awesome-bilibili-bot.mjs'
 
 const BV1 = 'BV1aaaaaaaaa'
 const BV2 = 'BV1bbbbbbbbb'
@@ -1403,7 +1403,7 @@ test('CLI parser accepts documented commands and rejects invalid invocations exp
 })
 
 test('CLI help and invalid commands return explicit exit codes when spawned', () => {
-  const binPath = fileURLToPath(new URL('../bin/cc-bili-scroll.mjs', import.meta.url))
+  const binPath = fileURLToPath(new URL('../bin/awesome-bilibili-bot.mjs', import.meta.url))
   const source = readFileSync(binPath, 'utf8')
   assert.equal(source.split('\n')[0], '#!/usr/bin/env node')
   if (process.platform !== 'win32') {
@@ -1579,7 +1579,7 @@ test('CLI daemon and mcp-stdio delegate to the right entrypoints without leaking
   let daemonArgs = null
   const fakeDaemon = {
     endpoint: 'http://127.0.0.1:41234/mcp',
-    setupHints: ['MCP stdio bridge: cc-bili-scroll mcp-stdio (BILI_DAEMON_URL=http://127.0.0.1:41234/mcp)'],
+    setupHints: ['MCP stdio bridge: awesome-bilibili-bot mcp-stdio (BILI_DAEMON_URL=http://127.0.0.1:41234/mcp)'],
     async stop(reason) { startedStops.push(reason) },
   }
   const out = captureStream()
@@ -1637,7 +1637,7 @@ test('CLI daemon and mcp-stdio delegate to the right entrypoints without leaking
 test('spawned CLI daemon prints its endpoint, serves MCP, and exits cleanly on SIGTERM', async (t) => {
   if (process.platform === 'win32') return
   const appHome = tempHome(t, 'bili-cli-daemon-spawn-')
-  const binPath = fileURLToPath(new URL('../bin/cc-bili-scroll.mjs', import.meta.url))
+  const binPath = fileURLToPath(new URL('../bin/awesome-bilibili-bot.mjs', import.meta.url))
   const env = { ...process.env, BILI_DUTY_HOME: appHome, BILI_DAEMON_PORT: '0' }
   delete env.BILI_AGENT_API_KEY
   const child = spawn(process.execPath, [binPath, 'daemon'], { env, stdio: ['ignore', 'pipe', 'pipe'] })

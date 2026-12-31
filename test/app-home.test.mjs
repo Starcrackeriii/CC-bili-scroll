@@ -60,7 +60,7 @@ test('BILI_DUTY_HOME 优先于 XDG_DATA_HOME / LOCALAPPDATA', (t) => {
 
 test('没有 override / BILI_DUTY_HOME 时，默认 app home 就是项目目录本身', (t) => {
   const root = tempRoot(t)
-  const project = join(root, 'CC-bili-scroll')
+  const project = join(root, 'awesome-bilibili-bot')
   const got = resolveAppHome({
     platform: 'linux',
     homeDir: join(root, 'home'),
@@ -70,53 +70,53 @@ test('没有 override / BILI_DUTY_HOME 时，默认 app home 就是项目目录�
   assert.equal(got, project)
 })
 
-test('Linux 上 XDG_DATA_HOME 之下建 cc-bili-scroll 目录', (t) => {
+test('Linux 上 XDG_DATA_HOME 之下建 awesome-bilibili-bot 目录', (t) => {
   const root = tempRoot(t)
   const xdg = join(root, 'xdg')
   const got = resolveAppHome({
     platform: 'linux',
     homeDir: join(root, 'home'),
     env: { XDG_DATA_HOME: xdg },
-    packageRoot: join(root, 'node_modules', 'cc-bili-scroll'),
+    packageRoot: join(root, 'node_modules', 'awesome-bilibili-bot'),
   })
-  assert.equal(got, join(xdg, 'cc-bili-scroll'))
+  assert.equal(got, join(xdg, 'awesome-bilibili-bot'))
 })
 
-test('Windows 上 LOCALAPPDATA 之下建 cc-bili-scroll 目录，且不用 XDG_DATA_HOME', (t) => {
+test('Windows 上 LOCALAPPDATA 之下建 awesome-bilibili-bot 目录，且不用 XDG_DATA_HOME', (t) => {
   const root = tempRoot(t)
   const local = win32.join(root, 'local')
   const got = resolveAppHome({
     platform: 'win32',
     homeDir: win32.join(root, 'home'),
     env: { LOCALAPPDATA: local, XDG_DATA_HOME: join(root, 'xdg') },
-    packageRoot: win32.join(root, 'node_modules', 'cc-bili-scroll'),
+    packageRoot: win32.join(root, 'node_modules', 'awesome-bilibili-bot'),
   })
-  assert.equal(got, win32.join(local, 'cc-bili-scroll'))
-  assert.ok(got.includes('cc-bili-scroll'))
+  assert.equal(got, win32.join(local, 'awesome-bilibili-bot'))
+  assert.ok(got.includes('awesome-bilibili-bot'))
 })
 
-test('Linux 兜底：<homeDir>/.local/share/cc-bili-scroll', (t) => {
+test('Linux 兜底：<homeDir>/.local/share/awesome-bilibili-bot', (t) => {
   const root = tempRoot(t)
   const home = join(root, 'home')
   const got = resolveAppHome({
     platform: 'linux',
     homeDir: home,
     env: {},
-    packageRoot: join(root, 'node_modules', 'cc-bili-scroll'),
+    packageRoot: join(root, 'node_modules', 'awesome-bilibili-bot'),
   })
-  assert.equal(got, join(home, '.local', 'share', 'cc-bili-scroll'))
+  assert.equal(got, join(home, '.local', 'share', 'awesome-bilibili-bot'))
 })
 
-test('Windows 兜底：<homeDir>\\AppData\\Local\\cc-bili-scroll', (t) => {
+test('Windows 兜底：<homeDir>\\AppData\\Local\\awesome-bilibili-bot', (t) => {
   const root = tempRoot(t)
   const home = win32.join(root, 'home')
   const got = resolveAppHome({
     platform: 'win32',
     homeDir: home,
     env: {},
-    packageRoot: win32.join(root, 'node_modules', 'cc-bili-scroll'),
+    packageRoot: win32.join(root, 'node_modules', 'awesome-bilibili-bot'),
   })
-  assert.equal(got, win32.join(home, 'AppData', 'Local', 'cc-bili-scroll'))
+  assert.equal(got, win32.join(home, 'AppData', 'Local', 'awesome-bilibili-bot'))
   assert.ok(win32.isAbsolute(got))
 })
 
@@ -153,11 +153,11 @@ test('兜底路径同样会创建目录', (t) => {
     platform: process.platform,
     homeDir: home,
     env: {},
-    packageRoot: join(root, 'node_modules', 'cc-bili-scroll'),
+    packageRoot: join(root, 'node_modules', 'awesome-bilibili-bot'),
   })
   const expected = process.platform === 'win32'
-    ? join(home, 'AppData', 'Local', 'cc-bili-scroll')
-    : join(home, '.local', 'share', 'cc-bili-scroll')
+    ? join(home, 'AppData', 'Local', 'awesome-bilibili-bot')
+    : join(home, '.local', 'share', 'awesome-bilibili-bot')
   assert.equal(got, expected)
   assert.equal(existsSync(got), true)
   assert.equal(statSync(got).isDirectory(), true)

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * bin/cc-bili-scroll.mjs —— 独立版 CLI 入口
+ * bin/awesome-bilibili-bot.mjs —— 独立版 CLI 入口
  * ============================================================================
  * 命令：
- *   cc-bili-scroll daemon                 常驻服务（调度器 + HTTP MCP）
- *   cc-bili-scroll mcp-stdio              stdio MCP 客户端桥接到运行中的 daemon（不启动调度）
- *   cc-bili-scroll migrate --preview      只读预览旧 DSH 家目录迁移
- *   cc-bili-scroll migrate --confirm      确认迁移（先备份冲突目标，再原子复制）
- *   cc-bili-scroll diagnose               脱敏诊断信息
- *   cc-bili-scroll provider check         报告 Provider 配置（绝不输出密钥）
+ *   awesome-bilibili-bot daemon                 常驻服务（调度器 + HTTP MCP）
+ *   awesome-bilibili-bot mcp-stdio              stdio MCP 客户端桥接到运行中的 daemon（不启动调度）
+ *   awesome-bilibili-bot migrate --preview      只读预览旧 DSH 家目录迁移
+ *   awesome-bilibili-bot migrate --confirm      确认迁移（先备份冲突目标，再原子复制）
+ *   awesome-bilibili-bot diagnose               脱敏诊断信息
+ *   awesome-bilibili-bot provider check         报告 Provider 配置（绝不输出密钥）
  *
  * 约定：
  *   · 参数解析是显式的纯函数（parseCliArgs）；非法命令 / 选项返回非零退出码与明确错误；
@@ -27,16 +27,16 @@ import { loadProviderConfig } from '../lib/provider-config.mjs'
 import { createDaemonConfigStore, createDaemonDiagnostics, redactSecretsText, startDaemon } from '../server/daemon.mjs'
 import { main as stdioBridgeMain } from '../server/stdio-bridge.mjs'
 
-export const USAGE = `cc-bili-scroll — 独立版刷B站服务与 MCP 入口
+export const USAGE = `awesome-bilibili-bot — 独立版刷B站服务与 MCP 入口
 
 用法:
-  cc-bili-scroll daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
-  cc-bili-scroll mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
-  cc-bili-scroll migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
-  cc-bili-scroll migrate --confirm         确认并执行迁移（冲突目标先备份）
-  cc-bili-scroll diagnose                  输出脱敏诊断信息
-  cc-bili-scroll provider check            检查 Provider 配置（只报字段，不打印密钥）
-  cc-bili-scroll --help                    显示本帮助
+  awesome-bilibili-bot daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
+  awesome-bilibili-bot mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
+  awesome-bilibili-bot migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
+  awesome-bilibili-bot migrate --confirm         确认并执行迁移（冲突目标先备份）
+  awesome-bilibili-bot diagnose                  输出脱敏诊断信息
+  awesome-bilibili-bot provider check            检查 Provider 配置（只报字段，不打印密钥）
+  awesome-bilibili-bot --help                    显示本帮助
 
 环境变量:
   BILI_DUTY_HOME       app home 目录（默认就是项目目录本身；npm 包在 node_modules 时退回平台数据目录）
@@ -325,7 +325,7 @@ async function runDaemon({ env, stdout, stderr, redact, deps }) {
     writeLine(stderr, 'error: daemon did not return an endpoint')
     return 1
   }
-  writeLine(stdout, `cc-bili-scroll daemon listening on ${redact(started.endpoint)}`)
+  writeLine(stdout, `awesome-bilibili-bot daemon listening on ${redact(started.endpoint)}`)
   const hints = Array.isArray(started.setupHints) ? started.setupHints : []
   for (const hint of hints) writeLine(stdout, redact(String(hint)))
 
@@ -449,7 +449,7 @@ if (isMainModule()) {
     .catch((error) => {
       try {
         const redact = makeRedactor({ env: process.env })
-        process.stderr.write(`cc-bili-scroll: ${redact(errorMessage(error))}\n`)
+        process.stderr.write(`awesome-bilibili-bot: ${redact(errorMessage(error))}\n`)
       } catch { /* ignore */ }
       process.exitCode = 1
     })

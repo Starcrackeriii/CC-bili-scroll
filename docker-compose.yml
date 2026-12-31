@@ -1,8 +1,8 @@
 services:
-  cc-bili-scroll:
+  awesome-bilibili-bot:
     build: .
-    image: cc-bili-scroll:latest
-    container_name: cc-bili-scroll
+    image: awesome-bilibili-bot:latest
+    container_name: awesome-bilibili-bot
     restart: unless-stopped
     ports:
       - "${BILI_DAEMON_PORT:-38473}:38473"

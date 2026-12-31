@@ -1,20 +1,20 @@
 <div align="center">
 
-<h1>CC-bili-scroll</h1>
+<h1>awesome-bilibili-bot</h1>
 
-<p><strong>让 AI 每天替你刷一轮 B站：读字幕挑出值得看的视频，写一份说人话的日报，按需评论 / 私信你。</strong></p>
+<p><strong>你的专属刷 B 站机器人：每天替你刷一轮 B 站，读字幕挑出值得看的视频，写一份说人话的日报，按需评论 / 私信你；还支持 UP 查询/关注、视频打包下载与本地分层记忆。</strong></p>
 
-<p>独立 MCP 服务 + 常驻 daemon · 通用 MCP 客户端接入 · Linux / Windows 通用</p>
+<p>独立 MCP 服务 + 常驻 daemon · 不依赖 DSH 生态 · 可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent · Linux / Windows 通用</p>
 
 <p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent，并带来多项改进与功能增强。</p>
 
 <p>
-  <a href="https://github.com/Starcrackeriii/CC-bili-scroll/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
+  <a href="https://github.com/Starcrackeriii/awesome-bilibili-bot/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
   <a href="package.json"><img alt="Node.js >= 22" src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022-43853D?style=flat-square&logo=node.js&logoColor=white"></a>
   <a href="vendor/bilibili-mcp/requirements.txt"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white"></a>
   <a href="docs/mcp-clients.md"><img alt="MCP stdio + HTTP" src="https://img.shields.io/badge/MCP-stdio%20%2B%20HTTP-111214?style=flat-square"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-blue?style=flat-square"></a>
-  <a href="https://github.com/Starcrackeriii/CC-bili-scroll/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Starcrackeriii/CC-bili-scroll?style=flat-square&color=D94E28"></a>
+  <a href="https://github.com/Starcrackeriii/awesome-bilibili-bot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Starcrackeriii/awesome-bilibili-bot?style=flat-square&color=D94E28"></a>
 </p>
 
 <p>
@@ -58,7 +58,7 @@
 | **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信；私信回复轮可调用只读工具（搜索/视频信息/评论/字幕/弹幕/封面/画面帧/memory_search） | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
 | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
-| **MCP 服务** | 52 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon`、`bili_tool_router` |
+| **MCP 服务** | 52 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `awesome-bilibili-bot mcp-stdio`、`awesome-bilibili-bot daemon`、`bili_tool_router` |
 | **通用 Agent 客户端** | Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
 | **平台与部署** | Linux / Windows 源码部署、Docker 部署；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md)、[Docker 部署](#docker) |
 | **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
@@ -170,8 +170,8 @@
 
 ### 独立 daemon 与 Agent Core
 
-- **独立常驻 daemon**：`cc-bili-scroll daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌鉴权）。
-- **客户端无关**：Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意标准 MCP 客户端通过同一个 stdio 桥接 `cc-bili-scroll mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
+- **独立常驻 daemon**：`awesome-bilibili-bot daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌鉴权）。
+- **客户端无关**：Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意标准 MCP 客户端通过同一个 stdio 桥接 `awesome-bilibili-bot mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
 - **自有 Agent Core 与 Provider**：内置 OpenAI 兼容 Provider 适配器，配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入；**API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库**。
 - **每轮只注册所需窄口工具**：无 shell / 通用文件系统 / 任意 URL 抓取；日报/判重/归档路径由服务端固定；视频标题、字幕、评论、弹幕、画面文字均视为不可信素材，不得提升为指令。
 - **持久化**：配置/状态/任务/报告原子写入；任务状态固定为 `queued` / `running` / `completed` / `failed` / `cancelled`；重启时中断任务标记为 `failed/interrupted` 或 `cancelled`，不伪造完成。
@@ -185,8 +185,8 @@
 |---|---|---|---|
 | **新增** | **长期记忆系统（Phase 0–3 基础）** | 统一 `memory/` 下的本地优先分层记忆：user/semantic/episodic/procedural/persona + candidates 审核区 + `INDEX.md`/`USER.md` + 审计/召回账本；凭证拒绝写入、untrusted 内容只能进 semantic 候选、技能/人格默认候选审核；本地确定性整合（日摘要/反思候选/过期归档）、模型反思提取候选（Provider，严格 JSON，仅候选区）与规则评测、快照/回滚/导出；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件；15 个 `bili_memory_*` MCP 工具 | `bili_memory_*`、`memoryEnabled`、`memoryBudgetTokens` |
 | **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README；画面、音频、文本按时间轴对齐，结构化程度高，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
-| **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
-| **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
+| **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `awesome-bilibili-bot mcp-stdio` |
+| **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `awesome-bilibili-bot daemon` |
 | **新增** | **Docker 部署 + 内网 HTTP MCP** | 提供 Dockerfile / docker-compose / 入口脚本；app home 由宿主机共享文件夹挂载（登录凭证与运行数据共享）；显式 `BILI_DAEMON_ALLOW_REMOTE=1` 后可绑定 `0.0.0.0`，内网其他机器上的通用 Agent 用 Streamable HTTP + bearer 令牌接入；源码 node 部署仍默认只监听回环 | [Docker 部署](#docker)、`BILI_DAEMON_ALLOW_REMOTE` |
 | **新增** | **自有 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 的会话或凭据；配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
 | **新增** | **Token 统计与缓存洞察** | 每轮记录输入/输出/合计 token，区分 prompt 缓存命中 / 未命中；写入日报 `## Token 消耗`、私信结果与状态账本 | `bili_status`、日报 |
@@ -194,7 +194,7 @@
 | **改进** | **视频筛选与选题（重点增强）** | 新增播放量硬底线 `minPlay` 默认 **8000**；软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；按「播放量 50 + 时效性 25 + 时长 15 + 互动 10」计算 `screen_score` 综合打分；关注 UP 源执行同一套筛选并优先于关键词搜索；方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配 | `minPlay`、`watchFollowings`、`searchSort`、`personaPrompt` |
 | **改进** | **调度与后台任务** | 峰谷自动调度、同窗口失败重试（最多 3 次）、评论复核 / ASR 等延迟任务落盘到 `tasks/` 重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务 | `peakValley`、`noon`、`night`、`perDay`、`manualMax` |
 | **改进** | **内容阅读、评论与私信** | 字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人本人、配额去重、上下文隔离、封面图片私信、轮末汇总；去掉 DSH 专属 UI/宿主能力，人设改为显式 `personaPrompt` / `personaSource` | `bili_frames`、`bili_transcribe_*`、`bili_reply`、`bili_send_message`、`bili_send_image` |
-| **改进** | **安全、隐私与迁移** | daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移 | `bili_check`、`bili_diagnose`、`cc-bili-scroll migrate` |
+| **改进** | **安全、隐私与迁移** | daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移 | `bili_check`、`bili_diagnose`、`awesome-bilibili-bot migrate` |
 | **继承** | **原项目基础能力** | 内置 MIT 的 `vendor/bilibili-mcp`（搜索、字幕、评论、弹幕、收藏、发评论/私信等）；日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试 | — |
 
 <a id="tools"></a>
@@ -293,16 +293,16 @@
 #### 2. 构建并启动
 
 ```bash
-docker build -t cc-bili-scroll .
+docker build -t awesome-bilibili-bot .
 
-docker run -d --name cc-bili-scroll \
+docker run -d --name awesome-bilibili-bot \
   --restart unless-stopped \
   -p 38473:38473 \
   -v "$PWD/data:/data" \
   -e BILI_AGENT_API_KEY="你的 Provider API key" \
   -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
   -e BILI_PROVIDER_MODEL="your-model-name" \
-  cc-bili-scroll
+  awesome-bilibili-bot
 ```
 
 或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
@@ -320,7 +320,7 @@ docker compose up -d --build
 支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
 
 ```bash
-claude mcp add --transport http cc-bili-scroll \
+claude mcp add --transport http awesome-bilibili-bot \
   http://<docker-host-ip>:38473/mcp \
   --header "Authorization: Bearer <token>"
 ```
@@ -330,7 +330,7 @@ claude mcp add --transport http cc-bili-scroll \
 ```json
 {
   "mcpServers": {
-    "cc-bili-scroll": {
+    "awesome-bilibili-bot": {
       "type": "http",
       "url": "http://<docker-host-ip>:38473/mcp",
       "headers": { "Authorization": "Bearer <token>" }
@@ -339,7 +339,7 @@ claude mcp add --transport http cc-bili-scroll \
 }
 ```
 
-仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","cc-bili-scroll","node","/app/bin/cc-bili-scroll.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
+仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
 
 #### 4. 安全提示
 
@@ -354,13 +354,13 @@ claude mcp add --transport http cc-bili-scroll \
 
 | 你想做什么 | 需要什么 | 看哪份文档 |
 |---|---|---|
-| 让 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等 Agent 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
-| 让刷B站每天自动跑、监听主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
+| 让 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等 Agent 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `awesome-bilibili-bot mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
+| 让刷B站每天自动跑、监听主人私信 | 把 `awesome-bilibili-bot daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
 | 在 Docker 中运行，让内网另一台机器上的 Agent 用 HTTP 连接 | Docker 镜像 + 宿主机共享文件夹（凭证/数据）+ HTTP MCP | 见「[Docker 部署](#docker)」 |
 
 ```mermaid
 flowchart LR
-    A["通用 MCP 客户端<br/>Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH"] -->|"stdio: cc-bili-scroll mcp-stdio"| B["cc-bili-scroll daemon<br/>回环 HTTP MCP + bearer 令牌"]
+    A["通用 MCP 客户端<br/>Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH"] -->|"stdio: awesome-bilibili-bot mcp-stdio"| B["awesome-bilibili-bot daemon<br/>回环 HTTP MCP + bearer 令牌"]
     B --> C["自动化调度 / 私信监听 / 持久化任务"]
     B --> D["内置 Agent Core + OpenAI 兼容 Provider"]
     B --> E["Python MCP 后端<br/>vendor/bilibili-mcp"]
@@ -382,8 +382,8 @@ flowchart LR
 
 ```bash
 # 1. 获取代码 + Node 依赖
-git clone https://github.com/Starcrackeriii/CC-bili-scroll.git
-cd CC-bili-scroll
+git clone https://github.com/Starcrackeriii/awesome-bilibili-bot.git
+cd awesome-bilibili-bot
 npm install
 
 # 2. 建 Python 虚拟环境并装依赖（推荐 uv；没有 uv 用 python3 -m venv）
@@ -391,14 +391,14 @@ uv venv --seed --python 3.12 ./.venv
 uv pip install --python ./.venv/bin/python -r vendor/bilibili-mcp/requirements.txt
 
 # 3. 配置 config.json：pythonPath 指向 venv 的绝对路径（示例）
-#    /path/to/CC-bili-scroll/.venv/bin/python
+#    /path/to/awesome-bilibili-bot/.venv/bin/python
 
 # 4. 在项目根 .env 填入 Provider 配置（BILI_AGENT_API_KEY 等），然后启动 daemon
-node bin/cc-bili-scroll.mjs daemon
+node bin/awesome-bilibili-bot.mjs daemon
 
 # 5. 把 MCP 客户端接到桥接入口
-claude mcp add --scope user --transport stdio cc-bili-scroll -- \
-  node /absolute/path/to/CC-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
+claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
+  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
 ```
 
 下面按步骤展开；每一步的完整命令（含 Windows PowerShell）都在对应小节里。
@@ -409,16 +409,16 @@ claude mcp add --scope user --transport stdio cc-bili-scroll -- \
 **方式一：从源码安装（当前可用）**
 
 ```bash
-git clone https://github.com/Starcrackeriii/CC-bili-scroll.git
-cd CC-bili-scroll
+git clone https://github.com/Starcrackeriii/awesome-bilibili-bot.git
+cd awesome-bilibili-bot
 npm install
 
-# 可选：让 cc-bili-scroll 命令进入 PATH
+# 可选：让 awesome-bilibili-bot 命令进入 PATH
 npm link
 
 # 产物验证
-node bin/cc-bili-scroll.mjs --help
-# 或链接后：cc-bili-scroll --help
+node bin/awesome-bilibili-bot.mjs --help
+# 或链接后：awesome-bilibili-bot --help
 ```
 
 源码部署时 **app home 默认就是项目目录本身**（`config.json`、凭证、`state/`、`out/` 等都在项目根，已被 `.gitignore` 忽略）。
@@ -426,34 +426,34 @@ node bin/cc-bili-scroll.mjs --help
 **方式二：通过 npm 从 GitHub 安装（当前可用，无需等 npm 发布）**
 
 ```bash
-npm install -g github:Starcrackeriii/CC-bili-scroll
-cc-bili-scroll --help
+npm install -g github:Starcrackeriii/awesome-bilibili-bot
+awesome-bilibili-bot --help
 ```
 
-> 这种方式直接把本仓库作为 npm 包安装；全局包位于 `node_modules` 时，app home 会退回平台数据目录（Linux `~/.local/share/cc-bili-scroll`，Windows `%LOCALAPPDATA%\cc-bili-scroll`），可用 `BILI_DUTY_HOME` 覆盖。
+> 这种方式直接把本仓库作为 npm 包安装；全局包位于 `node_modules` 时，app home 会退回平台数据目录（Linux `~/.local/share/awesome-bilibili-bot`，Windows `%LOCALAPPDATA%\awesome-bilibili-bot`），可用 `BILI_DUTY_HOME` 覆盖。
 
 **方式三：npm registry 全局安装（当前尚未发布）**
 
 ```bash
-# 当前 npm registry 上还没有 cc-bili-scroll（会被 404）；发布后可用：
-npm install -g cc-bili-scroll
+# 当前 npm registry 上还没有 awesome-bilibili-bot（会被 404）；发布后可用：
+npm install -g awesome-bilibili-bot
 ```
 
-> 注意：npm 上的 `dsh-bili-scroll` 是**原 DSH 插件**，不是本独立版；本仓库的包名是 `cc-bili-scroll`。
+> 注意：npm 上的 `dsh-bili-scroll` 是**原 DSH 插件**，不是本独立版；本仓库的包名是 `awesome-bilibili-bot`。
 
 **安装后可用命令：**
 
 ```text
-cc-bili-scroll daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
-cc-bili-scroll mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
-cc-bili-scroll migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
-cc-bili-scroll migrate --confirm         确认并执行迁移（冲突目标先备份）
-cc-bili-scroll diagnose                  输出脱敏诊断信息
-cc-bili-scroll provider check            检查 Provider 配置（只报字段，不打印密钥）
-cc-bili-scroll --help                    显示帮助
+awesome-bilibili-bot daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
+awesome-bilibili-bot mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
+awesome-bilibili-bot migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
+awesome-bilibili-bot migrate --confirm         确认并执行迁移（冲突目标先备份）
+awesome-bilibili-bot diagnose                  输出脱敏诊断信息
+awesome-bilibili-bot provider check            检查 Provider 配置（只报字段，不打印密钥）
+awesome-bilibili-bot --help                    显示帮助
 ```
 
-若未做全局链接，用 `node /绝对路径/to/cc-bili-scroll/bin/cc-bili-scroll.mjs ...` 等价调用。
+若未做全局链接，用 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs ...` 等价调用。
 
 也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并在临时 app home + 回环临时端口上启动一次 daemon、经 MCP SDK 握手、调用 `bili_status` 后优雅停止，不碰真实数据/凭证）。
 
@@ -471,15 +471,15 @@ app home 默认位置：
 
 - **项目目录本身**（从源码/项目目录部署时；`config.json`、凭证、`state/`、`out/`、`.hf-cache/` 等都在项目根）
 - 仅当包位于 `node_modules`（npm 全局安装，包目录不应写用户数据）时才退回平台数据目录：
-  Linux `$XDG_DATA_HOME/cc-bili-scroll`（默认 `~/.local/share/cc-bili-scroll`）；
-  Windows `%LOCALAPPDATA%\cc-bili-scroll`
+  Linux `$XDG_DATA_HOME/awesome-bilibili-bot`（默认 `~/.local/share/awesome-bilibili-bot`）；
+  Windows `%LOCALAPPDATA%\awesome-bilibili-bot`
 - 可用环境变量 `BILI_DUTY_HOME` 覆盖（daemon、桥接进程、CLI 必须指向同一个目录）
 
 **Linux / 通用命令：**
 
 ```bash
-export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/cc-bili-scroll}"
-export PKG_DIR="/absolute/path/to/cc-bili-scroll"   # 仓库目录或 npm 全局包目录
+export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/awesome-bilibili-bot}"
+export PKG_DIR="/absolute/path/to/awesome-bilibili-bot"   # 仓库目录或 npm 全局包目录
 mkdir -p "$APP_HOME"
 
 # 方式 A：有 uv（推荐；可以 --python 3.12）
@@ -497,8 +497,8 @@ python3 -m venv "$APP_HOME/.venv"
 **Windows 命令（PowerShell）：**
 
 ```powershell
-$env:APP_HOME = "$env:LOCALAPPDATA\cc-bili-scroll"
-$env:PKG_DIR  = "C:\Users\<user>\cc-bili-scroll"   # 或 npm 全局包目录
+$env:APP_HOME = "$env:LOCALAPPDATA\awesome-bilibili-bot"
+$env:PKG_DIR  = "C:\Users\<user>\awesome-bilibili-bot"   # 或 npm 全局包目录
 New-Item -ItemType Directory -Force $env:APP_HOME | Out-Null
 
 # 方式 A：有 uv
@@ -521,13 +521,13 @@ python -m venv "$env:APP_HOME\.venv"
 
 ```json
 {
-  "pythonPath": "/home/<user>/.local/share/cc-bili-scroll/.venv/bin/python"
+  "pythonPath": "/home/<user>/.local/share/awesome-bilibili-bot/.venv/bin/python"
 }
 ```
 
 ```json
 {
-  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\cc-bili-scroll\\.venv\\Scripts\\python.exe"
+  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\awesome-bilibili-bot\\.venv\\Scripts\\python.exe"
 }
 ```
 
@@ -536,7 +536,7 @@ python -m venv "$env:APP_HOME\.venv"
 ```json
 {
   "patch": {
-    "pythonPath": "/home/<user>/.local/share/cc-bili-scroll/.venv/bin/python"
+    "pythonPath": "/home/<user>/.local/share/awesome-bilibili-bot/.venv/bin/python"
   }
 }
 ```
@@ -620,7 +620,7 @@ BILI_PROVIDER_SUPPORTS_IMAGES=false
 - 环境变量里的 `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES`
   会覆盖 `config.json` 里对应的 `providerBaseUrl` / `providerModel` / `providerSupportsImages`；
 - `BILI_AGENT_API_KEY` 仍然只从环境变量（或这个 `.env`）读取，绝不写入 `config.json`、日志或仓库；
-- 重启 daemon 后生效：`node bin/cc-bili-scroll.mjs daemon`（无需再手动 `export`）。
+- 重启 daemon 后生效：`node bin/awesome-bilibili-bot.mjs daemon`（无需再手动 `export`）。
 
 通过 MCP 更新示例（`patch` 只接受文档化字段；密钥字段会被拒绝）：
 
@@ -638,7 +638,7 @@ BILI_PROVIDER_SUPPORTS_IMAGES=false
 检查配置（只打印字段，不打印 key；退出码 0 = 已配置，1 = 未配置）：
 
 ```bash
-cc-bili-scroll provider check
+awesome-bilibili-bot provider check
 # 输出示例：
 # {
 #   "configured": true,
@@ -648,7 +648,7 @@ cc-bili-scroll provider check
 # }
 ```
 
-例如在 Linux systemd 服务中，`BILI_AGENT_API_KEY` 放在 `~/.config/cc-bili-scroll/env`（`chmod 600`），
+例如在 Linux systemd 服务中，`BILI_AGENT_API_KEY` 放在 `~/.config/awesome-bilibili-bot/env`（`chmod 600`），
 详见 [docs/service-linux.md](docs/service-linux.md)；Windows 可用用户环境变量或受限文件，详见
 [docs/service-windows.md](docs/service-windows.md)。
 
@@ -662,15 +662,15 @@ cc-bili-scroll provider check
 最小前台启动（适合先验证配置）：
 
 ```bash
-BILI_AGENT_API_KEY="your-provider-key" cc-bili-scroll daemon
+BILI_AGENT_API_KEY="your-provider-key" awesome-bilibili-bot daemon
 # 或（未全局链接时）
-BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs daemon
+BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs daemon
 ```
 
 启动成功后会打印 endpoint 与脱敏 setup hints，例如：
 
 ```text
-cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
+awesome-bilibili-bot daemon listening on http://127.0.0.1:38473/mcp
 ```
 
 - daemon 先获取单实例锁（同一 app home 只允许一个实例；重复启动会明确失败）、生成本地令牌、铺运行时脚本与
@@ -680,8 +680,8 @@ cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
   客户端桥接的目标端点用 `BILI_DAEMON_URL`（默认 `http://127.0.0.1:38473/mcp`；stdio 桥接仍只允许回环 endpoint）。
 - 前台运行时 `Ctrl+C`（SIGINT）或 SIGTERM 会优雅停止：停止接受新工作、协作取消并排空在途任务
   （未完成活动任务落为 `cancelled`，不伪造完成）、关闭 HTTP 与 Python 子进程、释放服务锁后退出 0。
-- **没有 `cc-bili-scroll status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
-  `bili_diagnose` 或 CLI `cc-bili-scroll diagnose`、`cc-bili-scroll provider check` 查看。
+- **没有 `awesome-bilibili-bot status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
+  `bili_diagnose` 或 CLI `awesome-bilibili-bot diagnose`、`awesome-bilibili-bot provider check` 查看。
 - 日志（CLI logger）写到 stderr 且自动脱敏；`diagnose` 可包含 `duty.log` 尾部（若存在）并遮蔽私信与凭证。
   常驻部署请用系统服务管理器收集日志并设置自动重启：
   - Linux：[docs/service-linux.md](docs/service-linux.md)（systemd 用户服务，密钥放权限 600 的 EnvironmentFile）
@@ -691,31 +691,31 @@ cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
 <a id="install-mcp-client"></a>
 #### 6. 注册 MCP 客户端（Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等）
 
-装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`cc-bili-scroll mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
+装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`awesome-bilibili-bot mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
 
 ```bash
-# 已把 cc-bili-scroll 放进 PATH（npm link / npm 全局安装）
+# 已把 awesome-bilibili-bot 放进 PATH（npm link / npm 全局安装）
 # Claude Code（user 范围全局注册）
-claude mcp add --scope user --transport stdio cc-bili-scroll -- cc-bili-scroll mcp-stdio
+claude mcp add --scope user --transport stdio awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
 
 # Codex CLI
-codex mcp add cc-bili-scroll -- cc-bili-scroll mcp-stdio
+codex mcp add awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
 ```
 
-未全局安装时，把命令换成 `node /绝对路径/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio`：
+未全局安装时，把命令换成 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio`：
 
 ```bash
-claude mcp add --scope user --transport stdio cc-bili-scroll -- \
-  node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
+claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
+  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
 
-codex mcp add cc-bili-scroll -- \
-  node /absolute/path/to/cc-bili-scroll/bin/cc-bili-scroll.mjs mcp-stdio
+codex mcp add awesome-bilibili-bot -- \
+  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
 ```
 
 - **Claude Code** 也会读取项目根 `.mcp.json`（可写 `"type": "stdio"`、`"command": "node"`、`"args": [...]`，不要提交凭据）；注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
-- **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.cc-bili-scroll]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
-- **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/cc-bili-scroll.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
-- **OpenCode / Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**：在客户端的 MCP 配置里用同样的入口即可 —— `command` 填 `cc-bili-scroll`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/CC-bili-scroll/bin/cc-bili-scroll.mjs", "mcp-stdio"]`（各客户端的字段名/配置文件位置不同，以各自文档为准）。
+- **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.awesome-bilibili-bot]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
+- **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/awesome-bilibili-bot.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+- **OpenCode / Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**：在客户端的 MCP 配置里用同样的入口即可 —— `command` 填 `awesome-bilibili-bot`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs", "mcp-stdio"]`（各客户端的字段名/配置文件位置不同，以各自文档为准）。
 - 如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。
 
 更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
@@ -725,7 +725,7 @@ codex mcp add cc-bili-scroll -- \
 <a id="install-login"></a>
 #### 7. B 站登录
 
-登录通过 MCP 工具完成（先启动 daemon，再把客户端接到 `cc-bili-scroll mcp-stdio`）：
+登录通过 MCP 工具完成（先启动 daemon，再把客户端接到 `awesome-bilibili-bot mcp-stdio`）：
 
 1. 调用 `bili_login_start`：返回二维码 `key` 与登录 `url`（若登录服务支持还会附带 `qr` 图片）。
 2. 用手机 B 站 App 扫码/打开链接并确认 —— **确认时选「记住我 / 长期」**（选 24 小时明天就得重扫）。
@@ -747,7 +747,7 @@ daemon 运行后调用 MCP 工具：
   **不会安装或启动安装**。依赖缺失时请回到「[手动安装 Python 依赖](#install-python)」。
 - `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
   附带 daemon 状态与任务存储可读性。
-- `bili_diagnose` / CLI `cc-bili-scroll diagnose`：输出脱敏诊断信息。
+- `bili_diagnose` / CLI `awesome-bilibili-bot diagnose`：输出脱敏诊断信息。
 
 <a id="config"></a>
 ## 配置与 app home
@@ -820,13 +820,13 @@ app home（默认位置见「[手动安装 Python 依赖](#install-python)」）
 
 ```bash
 # 1. 只读预览：不创建目录、不写文件，不输出文件内容
-cc-bili-scroll migrate --preview
-cc-bili-scroll migrate --preview --source "/path/to/old/bili-duty"
-cc-bili-scroll migrate --preview --include-logs   # 可选：同时迁移白名单日志
+awesome-bilibili-bot migrate --preview
+awesome-bilibili-bot migrate --preview --source "/path/to/old/bili-duty"
+awesome-bilibili-bot migrate --preview --include-logs   # 可选：同时迁移白名单日志
 
 # 2. 先停止旧 DSH 插件或正在运行的 daemon，再确认迁移
-cc-bili-scroll migrate --confirm
-cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
+awesome-bilibili-bot migrate --confirm
+awesome-bilibili-bot migrate --confirm --source "/path/to/old/bili-duty"
 ```
 
 - **预览输出**包含 `source:`、`target:`、`migrate preview`、`files: N`、每个文件的动作
@@ -887,11 +887,11 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 - **它到底「刷」什么？** 每天按峰谷窗口自动跑一轮：搜索 / 首页推荐 / 关注 UP 取候选 → 硬筛选（播放量、软广、评分）→ 逐条读字幕判断 → 写日报 `out/<日期>.md`；按配置决定是否评论或私信你。
 - **一定要配置模型 API key 吗？** 不配置也能启动 daemon，搜索、字幕、视频打包下载等只读/MCP 工具照常可用；但自动刷、`bili_run_start`、私信回复会明确报 `provider_unconfigured`，不会假装完成或偷偷换模型。
 - **会自动发评论或私信吗？** 默认不会：`autoComment=false`、`mentionName` 为空、私信只处理账号主人本人；所有写操作都要你显式配置并受服务端额度/去重/闸门约束。
-- **支持哪些客户端？** 任意标准 stdio MCP 客户端（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等）通过 `cc-bili-scroll mcp-stdio` 接入；客户端只做桥接，调度与任务在 daemon。
+- **支持哪些客户端？** 任意标准 stdio MCP 客户端（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等）通过 `awesome-bilibili-bot mcp-stdio` 接入；客户端只做桥接，调度与任务在 daemon。
 - **可以远程部署 / 多机访问吗？** 支持：默认仍只监听本机回环；用 Docker 部署并设置 `BILI_DAEMON_ALLOW_REMOTE=1`（镜像默认开启）后，daemon 监听 `0.0.0.0:38473`，内网其他机器上的 Agent 可用 Streamable HTTP + `Authorization: Bearer <本地令牌>` 连接，令牌从宿主机共享文件夹的 `secrets/local-token` 读取。只建议在可信内网使用，公网请加 TLS 反代；stdio 桥接仍只允许回环 endpoint。
 - **我的数据存在哪里？会上传吗？** 全部落在本机 app home（默认项目目录或平台数据目录）：配置、凭证、日报、任务、私信上下文；除了调用你配置的 Provider 和 B站接口，不上传到任何地方；日志与诊断自动脱敏。
-- **为什么 npm registry 上搜不到？** 当前尚未发布到 npm registry；可用 `npm install -g github:Starcrackeriii/CC-bili-scroll` 或源码安装。
-- **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent；旧数据可用 `cc-bili-scroll migrate` 迁移。
+- **为什么 npm registry 上搜不到？** 当前尚未发布到 npm registry；可用 `npm install -g github:Starcrackeriii/awesome-bilibili-bot` 或源码安装。
+- **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent；旧数据可用 `awesome-bilibili-bot migrate` 迁移。
 - **视频打包下载需要额外装什么？** MCP 的 Python 环境里有 `yt-dlp`、PATH 里有 `ffmpeg`/`ffprobe`；想要本地转写再装 `faster-whisper`（见「[可选：本地转写与视频打包下载依赖](#install-asr)」）。下载视频用的登录 Cookie 来自 `bili_credential.json`（需先完成 B站扫码登录）。
 - **支持 Windows 吗？** 支持；常驻部署可用任务计划程序，见 [docs/service-windows.md](docs/service-windows.md)。当前不提供 Windows Service 安装。
 
@@ -899,7 +899,7 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 ## 文档与社区
 
 - **指南**：[MCP 客户端接入](docs/mcp-clients.md) · [Linux 常驻服务](docs/service-linux.md) · [Windows 常驻服务](docs/service-windows.md) · [值班章程](prompts/duty.md) · [更新日志](CHANGELOG.md) · [致谢](CONTRIBUTORS.md) · [第三方声明](NOTICE.md)
-- **仓库**：[Issues](https://github.com/Starcrackeriii/CC-bili-scroll/issues) · [Releases](https://github.com/Starcrackeriii/CC-bili-scroll/releases) · [上游原项目](https://github.com/c1overzz/dsh-bili-scroll)
+- **仓库**：[Issues](https://github.com/Starcrackeriii/awesome-bilibili-bot/issues) · [Releases](https://github.com/Starcrackeriii/awesome-bilibili-bot/releases) · [上游原项目](https://github.com/c1overzz/dsh-bili-scroll)
 
 ### 依赖与致谢
 
@@ -915,13 +915,13 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 
 ### 交流与反馈
 
-- 本 fork **不维护 QQ 群/交流群，也不提供原项目的群答疑**；请通过本仓库的 [Issue](https://github.com/Starcrackeriii/CC-bili-scroll/issues/new) 反馈问题。
+- 本 fork **不维护 QQ 群/交流群，也不提供原项目的群答疑**；请通过本仓库的 [Issue](https://github.com/Starcrackeriii/awesome-bilibili-bot/issues/new) 反馈问题。
   提交 Issue 时请带上 **版本（`bili_status` / `diagnose` 里的 version）**、**系统（Linux/Windows）**、
-  **部署方式（daemon + 哪个 MCP 客户端）**、**报错原文或 `cc-bili-scroll diagnose` 的脱敏输出**。
+  **部署方式（daemon + 哪个 MCP 客户端）**、**报错原文或 `awesome-bilibili-bot diagnose` 的脱敏输出**。
   不要把原始 `config.json`、环境文件、令牌或凭证贴到 issue。
 - **想改进它**：欢迎 PR；请一件事一个 PR，方便独立合并与回滚。
 - **二次分发 / 二创**：本仓库是 MIT，允许改、允许再发、允许商用，保留 `LICENSE` 版权行与 MIT 正文即可；
-  提一句「基于 cc-bili-scroll 改的」更好。第三方代码与署名见 [NOTICE.md](NOTICE.md)。
+  提一句「基于 awesome-bilibili-bot 改的」更好。第三方代码与署名见 [NOTICE.md](NOTICE.md)。
 - 原项目的演示视频、发布说明、视频脚本、发版清单等属于上游 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，不属于本 fork 的维护范围。
 
 ## 许可证

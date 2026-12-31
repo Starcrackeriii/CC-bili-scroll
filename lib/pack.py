@@ -424,7 +424,7 @@ def build_docs(pkg: Path, meta: dict, segs: list, frame_files: list, video_name:
 
 - %s
 - 本地转写是对歌曲人声的 ASR（faster-whisper %s），歌词（英文/日文）存在同音/漏词误差，日文歌尤其明显，仅供理解大意；有 `bili_subtitle.txt` 时以字幕为准。
-- 本包由 cc-bili-scroll 的 pack.py 自动生成（yt-dlp + ffmpeg + faster-whisper）。
+- 本包由 awesome-bilibili-bot 的 pack.py 自动生成（yt-dlp + ffmpeg + faster-whisper）。
 """ % (
         meta["bvid"], meta["title"], video_name, audio_name,
         tr.get("language", "?"), len(segs), bili_subtitle_note,
@@ -589,7 +589,7 @@ def build_pack(bvid: str, out_dir: Path, jobs_dir: Path, job_id: str,
             "contact_sheet": "contact_sheet.jpg (24 tiles, %ds apart, 6 columns x 4 rows, row-major)" % sheet_step,
             "notes": "来源：B站 https://www.bilibili.com/video/%s（yt-dlp 下载；自动生成 video-pack）。" % bvid,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "generator": "cc-bili-scroll pack.py",
+            "generator": "awesome-bilibili-bot pack.py",
         }
         write_json_atomic(staging / "metadata.json", meta)
         build_docs(staging, meta, segs, frame_files, video_name, audio_name,

@@ -752,7 +752,7 @@ export function createDaemonDiagnostics({
         name: 'daemon',
         ok: state === 'running',
         detail: `automation state: ${state}`,
-        fix: state === 'running' ? '' : 'start cc-bili-scroll daemon',
+        fix: state === 'running' ? '' : 'start awesome-bilibili-bot daemon',
       })
     } else {
       items.push({
@@ -809,7 +809,7 @@ export function createDaemonDiagnostics({
     const provider = providerStatus()
     const auto = automationStatus()
     const lines = [
-      '=== cc-bili-scroll diagnostics ===',
+      '=== awesome-bilibili-bot diagnostics ===',
       `version: ${typeof pkg.version === 'string' ? pkg.version : '0.0.0'}`,
       `platform: ${process.platform} ${process.arch} · node ${process.versions.node}`,
       `provider: ${provider.status} (baseUrl=${provider.baseUrl || '(empty)'}, model=${provider.model || '(empty)'}, images=${provider.supportsImages ? 'on' : 'off'}, key=${provider.keyConfigured ? 'set' : 'missing'})`,
@@ -1345,7 +1345,7 @@ export async function startDaemon(options = {}) {
     const mcpServer = createMcpServer({
       toolDefinitions,
       serverInfo: {
-        name: 'cc-bili-scroll',
+        name: 'awesome-bilibili-bot',
         version: typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.0.0',
       },
     })
@@ -1405,7 +1405,7 @@ export async function startDaemon(options = {}) {
     }
     const currentProvider = providerInfo()
     const setupHints = [
-      `MCP stdio bridge: cc-bili-scroll mcp-stdio (BILI_DAEMON_URL=${httpStarted.endpoint})`,
+      `MCP stdio bridge: awesome-bilibili-bot mcp-stdio (BILI_DAEMON_URL=${httpStarted.endpoint})`,
       'local token: stored under app home secrets/local-token (never printed)',
       currentProvider.configured
         ? `provider: configured (${currentProvider.model} @ ${currentProvider.baseUrl}, images=${currentProvider.supportsImages ? 'on' : 'off'})`

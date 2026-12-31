@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# cc-bili-scroll Docker 镜像
+# awesome-bilibili-bot Docker 镜像
 # - 常驻 daemon 监听 0.0.0.0:38473 的 Streamable HTTP MCP 端点（bearer 令牌鉴权）
 # - app home 为 /data（宿主机共享文件夹挂载进来；统一记忆根 /data/memory，含 persona/、evidence/ 与记忆系统预留目录）
 # - 与源码 node 部署功能一致：含 Node ≥22、Python 3.12 等价依赖、ffmpeg、yt-dlp、faster-whisper
@@ -39,8 +39,8 @@ RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -r vendor/bilibili-mcp/requirements.txt \
  && /opt/venv/bin/pip install --no-cache-dir faster-whisper yt-dlp 'av>=12,<17'
 
-COPY docker/entrypoint.sh /usr/local/bin/cc-bili-scroll-entrypoint
-RUN chmod +x /usr/local/bin/cc-bili-scroll-entrypoint \
+COPY docker/entrypoint.sh /usr/local/bin/awesome-bilibili-bot-entrypoint
+RUN chmod +x /usr/local/bin/awesome-bilibili-bot-entrypoint \
  && mkdir -p /data \
  && chown node:node /data
 
@@ -51,5 +51,5 @@ USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "const net=require('net');const s=net.connect(Number(process.env.BILI_DAEMON_PORT||38473),'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"
 
-ENTRYPOINT ["tini", "--", "/usr/local/bin/cc-bili-scroll-entrypoint"]
+ENTRYPOINT ["tini", "--", "/usr/local/bin/awesome-bilibili-bot-entrypoint"]
 CMD ["daemon"]

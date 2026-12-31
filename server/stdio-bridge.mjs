@@ -65,7 +65,7 @@ export async function main({ env = process.env, stderr = process.stderr, runBrid
     return 0
   } catch (error) {
     const message = redactErrorMessage(error, token)
-    try { stderr?.write?.(`cc-bili-scroll stdio bridge: ${message}\n`) } catch { /* ignore */ }
+    try { stderr?.write?.(`awesome-bilibili-bot stdio bridge: ${message}\n`) } catch { /* ignore */ }
     return 1
   }
 }
@@ -101,7 +101,7 @@ if (isMainModule()) {
       if (code !== 0) process.exitCode = code
     })
     .catch((error) => {
-      try { process.stderr.write(`cc-bili-scroll stdio bridge: ${redactErrorMessage(error)}\n`) } catch { /* ignore */ }
+      try { process.stderr.write(`awesome-bilibili-bot stdio bridge: ${redactErrorMessage(error)}\n`) } catch { /* ignore */ }
       process.exitCode = 1
     })
 }

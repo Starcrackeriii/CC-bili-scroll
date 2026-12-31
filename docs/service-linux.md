@@ -1,6 +1,6 @@
 # Linux 常驻服务（systemd 用户服务）
 
-本页把 `cc-bili-scroll daemon` 配置为 **systemd 用户服务**：登录后常驻、异常退出自动重启，
+本页把 `awesome-bilibili-bot daemon` 配置为 **systemd 用户服务**：登录后常驻、异常退出自动重启，
 且服务进程以**拥有 B 站凭证与 app home 的同一个 Linux 用户**运行。
 
 > 适用场景：需要峰谷定时刷、私信监听和后台任务的无人值守部署。
@@ -13,17 +13,17 @@
 
 以下命令以普通用户身份执行，假设：
 
-- 仓库/安装目录：`~/cc-bili-scroll`（可以是任意绝对路径，`<PKG_DIR>` 指代它）
+- 仓库/安装目录：`~/awesome-bilibili-bot`（可以是任意绝对路径，`<PKG_DIR>` 指代它）
 - Node.js ≥ 22：用 `command -v node` 查真实路径（下文以 `/usr/bin/node` 为例）
-- app home：默认就是**项目目录本身**（例如 `~/cc-bili-scroll`）；只有 npm 安装到 `node_modules` 时才退回
-  `$XDG_DATA_HOME/cc-bili-scroll`（默认 `~/.local/share/cc-bili-scroll`）。可用 `BILI_DUTY_HOME` 显式覆盖
+- app home：默认就是**项目目录本身**（例如 `~/awesome-bilibili-bot`）；只有 npm 安装到 `node_modules` 时才退回
+  `$XDG_DATA_HOME/awesome-bilibili-bot`（默认 `~/.local/share/awesome-bilibili-bot`）。可用 `BILI_DUTY_HOME` 显式覆盖
 
 先确认：
 
 ```bash
 node --version                 # 需要 v22 或更高
 command -v node                # 记下绝对路径，systemd 用户服务不一定加载 nvm/fnm 的 PATH
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs --help
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs --help
 ```
 
 不要直接写 `ExecStart=/usr/bin/env node ...` 或 `node ...`：systemd 用户服务环境的 `PATH` 往往比交互 shell 小，
@@ -36,7 +36,7 @@ nvm/fnm 等版本管理器安装的 node 请写它的绝对路径。
 并在**项目目录**下建 `./.venv`（app home 默认就是项目目录本身；如用 `BILI_DUTY_HOME` 自定义，按下面对应路径调整）：
 
 ```bash
-cd ~/cc-bili-scroll
+cd ~/awesome-bilibili-bot
 
 # 方式 A：有 uv（可用单个二进制）
 uv venv --seed --python 3.12 .venv
@@ -60,7 +60,7 @@ python3 -m venv .venv
 
 ```json
 {
-  "pythonPath": "/home/<user>/cc-bili-scroll/.venv/bin/python"
+  "pythonPath": "/home/<user>/awesome-bilibili-bot/.venv/bin/python"
 }
 ```
 
@@ -88,9 +88,9 @@ HF_ENDPOINT=https://hf-mirror.com HF_HOME="$APP_HOME/.hf-cache" HF_HUB_DISABLE_X
 **预览只读**，不会创建目录或写入文件：
 
 ```bash
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --preview
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs migrate --preview
 # 指定来源或同时迁移白名单日志
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --preview \
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs migrate --preview \
   --source "/path/to/old/bili-duty" --include-logs
 ```
 
@@ -98,8 +98,8 @@ node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --preview \
 `backup-and-copy`）、`conflicts: N` 和 `warnings`。确认无误后**先停掉旧服务或本 daemon**，再执行：
 
 ```bash
-systemctl --user stop cc-bili-scroll 2>/dev/null || true
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --confirm
+systemctl --user stop awesome-bilibili-bot 2>/dev/null || true
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs migrate --confirm
 ```
 
 `--confirm` 只复制白名单数据（配置、B 站凭证、章程、判重表、日报/归档/报告、私信状态、运行状态等）；
@@ -125,18 +125,18 @@ node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --confirm
 **不要把任何密钥写进 unit 文件。** `BILI_AGENT_API_KEY` 只从用户环境文件读取，该文件只允许当前用户读：
 
 ```bash
-install -d -m 700 "$HOME/.config/cc-bili-scroll"
+install -d -m 700 "$HOME/.config/awesome-bilibili-bot"
 # 创建空文件并立即收紧权限
-install -m 600 /dev/null "$HOME/.config/cc-bili-scroll/env"
+install -m 600 /dev/null "$HOME/.config/awesome-bilibili-bot/env"
 ```
 
-编辑 `~/.config/cc-bili-scroll/env`（示例，值是占位符）：
+编辑 `~/.config/awesome-bilibili-bot/env`（示例，值是占位符）：
 
 ```dotenv
 # 内置 Agent Provider 的 API key；只在这里（daemon 环境）设置，不写入 config.json
 BILI_AGENT_API_KEY=replace-with-your-provider-api-key
-# 可选：使用自定义 app home（默认就是项目目录 ~/cc-bili-scroll；EnvironmentFile 内请写绝对路径，不用 %h）
-# BILI_DUTY_HOME=/home/<user>/cc-bili-scroll
+# 可选：使用自定义 app home（默认就是项目目录 ~/awesome-bilibili-bot；EnvironmentFile 内请写绝对路径，不用 %h）
+# BILI_DUTY_HOME=/home/<user>/awesome-bilibili-bot
 # 可选：改端口（默认只允许回环地址；改后客户端 BILI_DAEMON_URL 要同步）
 # BILI_DAEMON_PORT=38473
 ```
@@ -144,8 +144,8 @@ BILI_AGENT_API_KEY=replace-with-your-provider-api-key
 确认权限：
 
 ```bash
-chmod 600 "$HOME/.config/cc-bili-scroll/env"
-ls -l "$HOME/.config/cc-bili-scroll/env"   # 应为 -rw-------
+chmod 600 "$HOME/.config/awesome-bilibili-bot/env"
+ls -l "$HOME/.config/awesome-bilibili-bot/env"   # 应为 -rw-------
 ```
 
 本地 MCP bearer 令牌不需要放进这个文件：daemon 启动时会在 `<appHome>/secrets/local-token` 自动生成
@@ -153,23 +153,23 @@ ls -l "$HOME/.config/cc-bili-scroll/env"   # 应为 -rw-------
 
 ## 3. systemd 用户 unit
 
-创建 `~/.config/systemd/user/cc-bili-scroll.service`（把 `<user>`、`<PKG_DIR>`、node 路径换成实际值）：
+创建 `~/.config/systemd/user/awesome-bilibili-bot.service`（把 `<user>`、`<PKG_DIR>`、node 路径换成实际值）：
 
 ```ini
 [Unit]
-Description=cc-bili-scroll resident MCP daemon
-Documentation=https://github.com/Starcrackeriii/CC-bili-scroll
+Description=awesome-bilibili-bot resident MCP daemon
+Documentation=https://github.com/Starcrackeriii/awesome-bilibili-bot
 
 [Service]
 Type=simple
 # 仓库/安装目录（工作目录不影响 app home，但显式指定便于排查）
-WorkingDirectory=%h/cc-bili-scroll
+WorkingDirectory=%h/awesome-bilibili-bot
 # app home：默认就是项目目录本身（WorkingDirectory）；如需自定义再设 BILI_DUTY_HOME
-# Environment=BILI_DUTY_HOME=/home/<user>/cc-bili-scroll
+# Environment=BILI_DUTY_HOME=/home/<user>/awesome-bilibili-bot
 # BILI_AGENT_API_KEY 等密钥只来自权限 600 的用户环境文件（不要在 unit 里写密钥）
-EnvironmentFile=%h/.config/cc-bili-scroll/env
+EnvironmentFile=%h/.config/awesome-bilibili-bot/env
 # 使用 node 的绝对路径，不依赖 systemd 的最小 PATH
-ExecStart=/usr/bin/node %h/cc-bili-scroll/bin/cc-bili-scroll.mjs daemon
+ExecStart=/usr/bin/node %h/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs daemon
 # 异常退出自动重启；正常 SIGTERM 停止（exit 0）不重启
 Restart=on-failure
 RestartSec=5
@@ -183,9 +183,9 @@ WantedBy=default.target
 
 说明：
 
-- `Environment=BILI_DUTY_HOME=%h/.local/share/cc-bili-scroll` 与默认路径一致；若你设了 `XDG_DATA_HOME`
-  或想把数据放在别处，改这一行，并在 `~/.config/cc-bili-scroll/env` 与客户端配置里同步。
-- `EnvironmentFile=%h/.config/cc-bili-scroll/env` 是必需的（请按上一节创建）；如果暂时不配置 Provider
+- `Environment=BILI_DUTY_HOME=%h/.local/share/awesome-bilibili-bot` 与默认路径一致；若你设了 `XDG_DATA_HOME`
+  或想把数据放在别处，改这一行，并在 `~/.config/awesome-bilibili-bot/env` 与客户端配置里同步。
+- `EnvironmentFile=%h/.config/awesome-bilibili-bot/env` 是必需的（请按上一节创建）；如果暂时不配置 Provider
   key、只想先启动服务，保留一个空的 600 文件即可（daemon 会以 `provider: unconfigured` 正常启动，
   只读工具可用，手动任务会以 `provider_unconfigured` 失败，自动调度直接跳过且不消耗窗口）。
 - `Restart=on-failure` 不会在正常停止时重启；`RestartSec=5` 避免崩溃后忙等。
@@ -199,15 +199,15 @@ WantedBy=default.target
 loginctl enable-linger "$USER"
 
 systemctl --user daemon-reload
-systemctl --user enable --now cc-bili-scroll
-systemctl --user status cc-bili-scroll --no-pager
+systemctl --user enable --now awesome-bilibili-bot
+systemctl --user status awesome-bilibili-bot --no-pager
 ```
 
 查看日志（daemon 的 CLI logger 把脱敏后的 info/warn/error 写到 stderr，由 journald 收集）：
 
 ```bash
-journalctl --user -u cc-bili-scroll -f
-journalctl --user -u cc-bili-scroll -n 100 --no-pager
+journalctl --user -u awesome-bilibili-bot -f
+journalctl --user -u awesome-bilibili-bot -n 100 --no-pager
 ```
 
 正常启动时 journal/stderr 会看到类似：
@@ -224,9 +224,9 @@ info: daemon listening on http://127.0.0.1:38473/mcp
 停止与重启：
 
 ```bash
-systemctl --user stop cc-bili-scroll       # 优雅停止：停止调度/私信/延迟任务，排空，释放锁
-systemctl --user restart cc-bili-scroll    # 修改 env/config（pythonPath 等）后重启
-systemctl --user disable --now cc-bili-scroll
+systemctl --user stop awesome-bilibili-bot       # 优雅停止：停止调度/私信/延迟任务，排空，释放锁
+systemctl --user restart awesome-bilibili-bot    # 修改 env/config（pythonPath 等）后重启
+systemctl --user disable --now awesome-bilibili-bot
 ```
 
 停止时：
@@ -276,7 +276,7 @@ systemctl --user disable --now cc-bili-scroll
    - 密钥字段（`apiKey`、`token`、`BILI_AGENT_API_KEY` 等）写不进 `config.json`，`bili_config_update` 会拒绝。
    - 未配置 Provider 时 daemon 仍可启动，只读 MCP 工具正常；`bili_run_start` 手动任务会明确以
      `provider_unconfigured` 失败；自动调度直接跳过（`provider_unconfigured`），不创建任务、不消耗窗口。
-   - 修改环境文件或 `pythonPath` 后执行 `systemctl --user restart cc-bili-scroll`。
+   - 修改环境文件或 `pythonPath` 后执行 `systemctl --user restart awesome-bilibili-bot`。
 
 ## 6. 状态、自检与诊断
 
@@ -284,10 +284,10 @@ CLI **没有** `status` 子命令。查看方式：
 
 ```bash
 # 脱敏诊断输出（版本、provider 状态、config 脱敏视图、自动化、最近任务、duty.log 尾部等；可随时运行）
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs diagnose
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs diagnose
 
 # Provider 配置检查：只打印 configured/baseUrl/model/supportsImages，退出码 0=已配置，1=未配置
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs provider check
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs provider check
 ```
 
 通过 MCP 客户端调用：
@@ -309,14 +309,14 @@ node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs provider check
 
 ```bash
 # 只读预览（不创建目录、不写文件）
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --preview \
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs migrate --preview \
   [--source "$DSH_HOME/bili-duty"] [--include-logs]
 
 # 先停服务，再确认迁移（冲突目标先备份，原子复制，不删除源文件）
-systemctl --user stop cc-bili-scroll
-node ~/cc-bili-scroll/bin/cc-bili-scroll.mjs migrate --confirm \
+systemctl --user stop awesome-bilibili-bot
+node ~/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs migrate --confirm \
   [--source "$DSH_HOME/bili-duty"] [--include-logs]
-systemctl --user start cc-bili-scroll
+systemctl --user start awesome-bilibili-bot
 ```
 
 默认来源优先级：`--source` > `$DSH_HOME/bili-duty` > `~/.dsh/bili-duty`；目标为当前 app home
@@ -332,7 +332,7 @@ systemctl --user start cc-bili-scroll
 - Streamable HTTP 端点要求本地 bearer 令牌；令牌在 `<appHome>/secrets/local-token`，权限 0600；
   桥接进程自动读取，不要写进 unit/客户端配置或日志。
 - `BILI_AGENT_API_KEY` 只在 daemon 环境文件中；`config.json` 不含密钥；日志/诊断/状态输出会脱敏。
-- 服务以你的用户运行，能读写你的 app home；请确保 `~/.config/cc-bili-scroll/env`、app home 的
+- 服务以你的用户运行，能读写你的 app home；请确保 `~/.config/awesome-bilibili-bot/env`、app home 的
   `secrets/` 和 `bili_credential.json` 不对其他用户可读。
 - 公开评论默认关闭；私信只响应配置的账号主人；写操作均由服务端闸门和额度/去重保护，
   与 MCP 客户端审批 UI 无关。

@@ -7,7 +7,7 @@ import {
   UPDATE_TIMEOUT_MS,
 } from '../lib/updater.mjs'
 
-const FIXED_URL = 'https://api.github.com/repos/Starcrackeriii/CC-bili-scroll/releases/latest'
+const FIXED_URL = 'https://api.github.com/repos/Starcrackeriii/awesome-bilibili-bot/releases/latest'
 
 function jsonResponse(body, { ok = true, status = 200 } = {}) {
   return {
@@ -28,14 +28,14 @@ function makeFetch(response) {
 }
 
 test('uses only the fixed repository release endpoint with no user-supplied URL', () => {
-  assert.equal(UPDATE_REPOSITORY, 'Starcrackeriii/CC-bili-scroll')
+  assert.equal(UPDATE_REPOSITORY, 'Starcrackeriii/awesome-bilibili-bot')
   assert.equal(LATEST_RELEASE_URL, FIXED_URL)
   assert.equal(UPDATE_TIMEOUT_MS, 8000)
 })
 
 test('reports a newer latest release with the fixed source and only performs one GET', async () => {
   const { calls, fetchImpl } = makeFetch(jsonResponse(
-    { tag_name: 'v2.6.0', html_url: 'https://github.com/Starcrackeriii/CC-bili-scroll/releases/tag/v2.6.0' },
+    { tag_name: 'v2.6.0', html_url: 'https://github.com/Starcrackeriii/awesome-bilibili-bot/releases/tag/v2.6.0' },
   ))
   const updater = createUpdater({ currentVersion: '2.5.0', fetchImpl })
   const result = await updater.check()
