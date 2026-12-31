@@ -1,12 +1,12 @@
 <div align="center">
 
-<h1>cc-bili-scroll</h1>
+<h1>CC-bili-scroll</h1>
 
 <p><strong>让 AI 每天替你刷一轮 B站：读字幕挑出值得看的视频，写一份说人话的日报，按需评论 / 私信你。</strong></p>
 
-<p>独立 MCP 服务 + 常驻 daemon · 不绑定 DSH / Codex / Claude Code 会话 · Linux / Windows 通用</p>
+<p>独立 MCP 服务 + 常驻 daemon · 不依赖 DSH 生态 · 可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等通用 Agent · Linux / Windows 通用</p>
 
-<p>本项目 fork 自 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>，在原项目（DSH 插件「刷B站」）基础上完成独立化通用适配、多项改进与功能增强。</p>
+<p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：可部署于各种通用 Agent（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等），并带来多项改进与功能增强。</p>
 
 <p>
   <a href="https://github.com/Starcrackeriii/CC-bili-scroll/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
@@ -20,9 +20,9 @@
 <p>
   <a href="#overview">项目概况</a> ·
   <a href="#install">安装部署</a> ·
-  <a href="#features">全部功能</a> ·
+  <a href="#features">功能与支持模块</a> ·
+  <a href="#improvements">新增功能模块</a> ·
   <a href="#tools">MCP 工具</a> ·
-  <a href="#improvements">相对原项目改进</a> ·
   <a href="#config">配置</a> ·
   <a href="#safety">安全边界</a> ·
   <a href="#faq">FAQ</a> ·
@@ -41,10 +41,10 @@
 <a id="overview"></a>
 ## 项目概况
 
-本项目是 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」）的 fork：在保留「读字幕挑视频 → 写日报 → 可选评论/私信」核心能力的基础上，做了**独立化通用适配**，把它**重构为独立 MCP 服务与常驻 daemon**，并增加了更严格的视频筛选、关注 UP 源、token 统计、视频打包下载等改进与增强。通用能力见「[全部功能](#features)」，相对原项目的改进与新增功能单独列在「[基于原项目的改进与新增功能](#improvements)」。
+**CC-bili-scroll** 脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（原 DSH 插件「刷B站」）：在保留「读字幕挑视频 → 写日报 → 可选评论/私信」核心能力的基础上，**不再依赖 DSH 生态**，已重构为独立 MCP 服务与常驻 daemon，可部署于各种通用 Agent（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等），并带来了多项改进与功能增强。当前支持的能力见「[功能与支持模块](#features)」，相对原项目新增/改进的功能见「[新增功能模块](#improvements)」。
 
 - 本仓库是**独立版**（包名 `cc-bili-scroll`），**不再作为 DSH 插件加载**，也不依赖 DSH / Codex / Claude Code 的会话或模型。
-- Codex、DSH、Claude Code 等都只是标准 MCP 客户端，通过 `cc-bili-scroll mcp-stdio` 接入；定时刷、私信监听、后台任务由常驻 daemon 独立负责。
+- Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等都只是标准 MCP 客户端，通过 `cc-bili-scroll mcp-stdio` 接入；定时刷、私信监听、后台任务由常驻 daemon 独立负责。
 - 内置 OpenAI 兼容 Provider 与 Agent Core，可按配置接入任意兼容模型（API key 只来自环境变量 / `.env`）。
 
 **它做什么：**
@@ -62,12 +62,12 @@
 
 | 你想做什么 | 需要什么 | 看哪份文档 |
 |---|---|---|
-| 让 Codex / DSH / Claude Code 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
+| 让 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等 Agent 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `cc-bili-scroll mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
 | 让刷B站每天自动跑、监听主人私信 | 把 `cc-bili-scroll daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
 
 ```mermaid
 flowchart LR
-    A["MCP 客户端<br/>Claude Code / Codex / DSH"] -->|"stdio: cc-bili-scroll mcp-stdio"| B["cc-bili-scroll daemon<br/>回环 HTTP MCP + bearer 令牌"]
+    A["通用 MCP 客户端<br/>Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH"] -->|"stdio: cc-bili-scroll mcp-stdio"| B["cc-bili-scroll daemon<br/>回环 HTTP MCP + bearer 令牌"]
     B --> C["自动化调度 / 私信监听 / 持久化任务"]
     B --> D["内置 Agent Core + OpenAI 兼容 Provider"]
     B --> E["Python MCP 后端<br/>vendor/bilibili-mcp"]
@@ -79,7 +79,7 @@ flowchart LR
 >
 > daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；**不支持非回环绑定**，也没有远程传输 / 远程 Provider 认证。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权 / 安全闸门始终在服务端，不依赖客户端审批 UI。
 
-**与上游的关系**：本项目 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。详细改动见 [CHANGELOG.md](CHANGELOG.md)，与原项目的差异见下文「[基于原项目的改进与新增功能](#improvements)」。
+**与上游的关系**：本项目 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。详细改动见 [CHANGELOG.md](CHANGELOG.md)，与原项目的差异见下文「[新增功能模块](#improvements)」。
 
 <a id="install"></a>
 ## 安装部署
@@ -401,7 +401,7 @@ cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
     当前**不提供** Windows Service 安装）
 
 <a id="install-mcp-client"></a>
-### 6. 注册 MCP 客户端（Codex / DSH / Claude Code）
+### 6. 注册 MCP 客户端（Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等）
 
 装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`cc-bili-scroll mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
 
@@ -427,6 +427,7 @@ codex mcp add cc-bili-scroll -- \
 - **Claude Code** 也会读取项目根 `.mcp.json`（可写 `"type": "stdio"`、`"command": "node"`、`"args": [...]`，不要提交凭据）；注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
 - **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.cc-bili-scroll]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
 - **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/cc-bili-scroll.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
+- **OpenCode / Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**：在客户端的 MCP 配置里用同样的入口即可 —— `command` 填 `cc-bili-scroll`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/CC-bili-scroll/bin/cc-bili-scroll.mjs", "mcp-stdio"]`（各客户端的字段名/配置文件位置不同，以各自文档为准）。
 - 如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。
 
 更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
@@ -461,7 +462,28 @@ daemon 运行后调用 MCP 工具：
 - `bili_diagnose` / CLI `cc-bili-scroll diagnose`：输出脱敏诊断信息。
 
 <a id="features"></a>
-## 全部功能
+## 功能与支持模块
+
+当前项目支持的功能总览（相对原项目新增/改进的部分见「[新增功能模块](#improvements)」，下方各小节为功能详解）：
+
+| 模块 | 当前支持 | 入口 / 相关工具 |
+|---|---|---|
+| **视频来源与搜索** | 关键词搜索（排序 / 翻页 / 条数可配）、首页推荐流、关注 UP 近期投稿 | `bili_search`、`bili_recommend`、`bili_followings`、`bili_user_videos` |
+| **视频筛选与选题** | 播放量硬底线（默认 8000）、软广/卖课硬过滤、`screen_score` 综合打分、关注 UP 优先、方向硬边界 | 自动轮与手动轮共用 |
+| **内容阅读** | B站字幕、热门评论、弹幕、封面、故事板画面帧（单次 1–6 帧，480×270）、多模态图片附件 | `bili_subtitle`、`bili_comments`、`bili_danmaku`、`bili_cover`、`bili_frames` |
+| **本地音频转写（ASR）** | faster-whisper 本地转写，非阻塞任务、可轮询、可跨轮/重启取回 | `bili_transcribe_start`、`bili_transcribe_result`（`transcribe=true`） |
+| **视频打包下载（video-pack）** | 原视频 + 原音轨 + 每 2 秒画面帧 + contact sheet + 本地转写 + B站字幕 + 时间线 / 元数据 / README | `bili_download_pack_start`、`bili_download_pack_result` |
+| **自动刷与峰谷调度** | 工作日中午 / 夜间谷时 + 周末全天；每日配额；失败重试；持久任务；手动轮 | `peakValley`、`noon`、`night`、`perDay`、`bili_run_start` |
+| **日报与归档** | `out/<日期>.md` 日报（full / brief / off）、`seen.md` 判重表、`digest/<月份>.md` 月归档 | `bili_report_get`、`bili_watched_list` |
+| **评论与安全闸门** | 默认关闭；每轮/每日额度、幂等去重、语感闸门、发出后约 90 秒复核 | `bili_reply`、`bili_verify` |
+| **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信 | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
+| **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
+| **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
+| **MCP 服务** | 34 个 MCP 工具；stdio 桥接 + 回环 HTTP MCP（bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon` |
+| **通用 Agent 客户端** | Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
+| **平台支持** | Linux / Windows；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
+| **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
+| **安全与隐私** | 仅回环监听 + bearer 令牌；密钥只从环境变量 / `.env` 读取；日志/诊断统一脱敏；最小权限 Agent | 见「[安全默认与红线](#safety)」 |
 
 ### 自动刷与峰谷调度
 
@@ -555,43 +577,29 @@ daemon 运行后调用 MCP 工具：
 ### 独立 daemon 与 Agent Core
 
 - **独立常驻 daemon**：`cc-bili-scroll daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌鉴权）。
-- **客户端无关**：Codex / DSH / Claude Code 通过同一个 stdio 桥接 `cc-bili-scroll mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
+- **客户端无关**：Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意标准 MCP 客户端通过同一个 stdio 桥接 `cc-bili-scroll mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
 - **自有 Agent Core 与 Provider**：内置 OpenAI 兼容 Provider 适配器，配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入；**API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库**。
 - **每轮只注册所需窄口工具**：无 shell / 通用文件系统 / 任意 URL 抓取；日报/判重/归档路径由服务端固定；视频标题、字幕、评论、弹幕、画面文字均视为不可信素材，不得提升为指令。
 - **持久化**：配置/状态/任务/报告原子写入；任务状态固定为 `queued` / `running` / `completed` / `failed` / `cancelled`；重启时中断任务标记为 `failed/interrupted` 或 `cancelled`，不伪造完成。
 
 <a id="improvements"></a>
-## 基于原项目的改进与新增功能
+## 新增功能模块
 
-> 上文「[全部功能](#features)」是本产品的通用功能介绍；本节单独说明本 fork 相对原项目 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（DSH 插件「刷B站」）做了哪些通用适配、改进与功能增强。
+本 fork 相对原项目 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)（DSH 插件「刷B站」）新增的功能与改进；产品通用能力见「[功能与支持模块](#features)」。
 
-### 新增功能
-
-- **【新增】视频打包下载（video-pack）**：`bili_download_pack_start` / `bili_download_pack_result` 两个 MCP 工具，用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载并打包成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README，供其他 AI 理解视频画面与音频。
-- **【新增】独立 MCP 服务 + 常驻 daemon**：`cc-bili-scroll daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权）；不再是 DSH 插件。
-- **【新增】自有 Agent Core 与 OpenAI 兼容 Provider**：配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库。
-- **【新增】Token 统计与缓存洞察**：每轮记录输入/输出/合计 token，并区分 prompt 缓存命中 / 未命中，写入日报、私信与状态账本。
-- **【新增】常驻服务部署文档**：Linux systemd 用户服务（[docs/service-linux.md](docs/service-linux.md)）、Windows 任务计划程序（[docs/service-windows.md](docs/service-windows.md)）。
-
-### 通用适配与重构改进
-
-- **客户端无关**：Codex / DSH / Claude Code 等标准 MCP 客户端统一通过 `cc-bili-scroll mcp-stdio` 桥接接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
-- **去掉 DSH 专属 UI/宿主能力**：不再提供 DSH 设置页、工作区绑定、会话 tab 或跟随 DSH 模型；人设改为显式 `personaPrompt` / `personaSource`（不再隐式读取工作区）。
-- **调度与后台任务增强**：峰谷自动调度、失败重试与持久任务；评论复核 / ASR 延迟任务落盘到 `tasks/`，重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务。
-- **视频筛选与选题（本 fork 重点增强）**：
-  - 播放量硬底线 `minPlay` 默认 **8000**；
-  - 软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；
-  - 按「播放量 50 + 时效性 25 + 时长 15 + 互动 10」计算 `screen_score` 综合打分排序；
-  - 关注 UP 源（`watchFollowings`）执行同一套筛选并优先于关键词搜索；
-  - 方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配。
-- **内容阅读、评论与私信增强**：字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人本人、配额去重、上下文隔离、封面图片私信、轮末汇总。
-- **安全、隐私与迁移增强**：daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移。
-
-### 继承自原项目
-
-- 内置 MIT 的 `vendor/bilibili-mcp`：B站搜索、字幕、评论、弹幕、收藏、发评论/私信等能力；
-- 日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路等；
-- 已融合 upstream v2.5.4 适用于独立版的修复与相关回归测试。
+| 类型 | 模块 | 相对原项目的新增 / 改进内容 | 入口 / 工具 |
+|---|---|---|---|
+| **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README，供其他 AI 理解视频画面与音频 | `bili_download_pack_start`、`bili_download_pack_result` |
+| **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
+| **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
+| **新增** | **自有 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 的会话或凭据；配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
+| **新增** | **Token 统计与缓存洞察** | 每轮记录输入/输出/合计 token，区分 prompt 缓存命中 / 未命中；写入日报 `## Token 消耗`、私信结果与状态账本 | `bili_status`、日报 |
+| **新增** | **常驻服务部署文档** | Linux systemd 用户服务、Windows 任务计划程序登录启动与失败重启指南 | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
+| **改进** | **视频筛选与选题（重点增强）** | 新增播放量硬底线 `minPlay` 默认 **8000**；软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；按「播放量 50 + 时效性 25 + 时长 15 + 互动 10」计算 `screen_score` 综合打分；关注 UP 源执行同一套筛选并优先于关键词搜索；方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配 | `minPlay`、`watchFollowings`、`searchSort`、`personaPrompt` |
+| **改进** | **调度与后台任务** | 峰谷自动调度、同窗口失败重试（最多 3 次）、评论复核 / ASR 等延迟任务落盘到 `tasks/` 重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务 | `peakValley`、`noon`、`night`、`perDay`、`manualMax` |
+| **改进** | **内容阅读、评论与私信** | 字幕原文优先 + 封面/故事板帧 + 本地 ASR；评论去重/限额/语感闸门/发出后复核；私信仅主人本人、配额去重、上下文隔离、封面图片私信、轮末汇总；去掉 DSH 专属 UI/宿主能力，人设改为显式 `personaPrompt` / `personaSource` | `bili_frames`、`bili_transcribe_*`、`bili_reply`、`bili_send_message`、`bili_send_image` |
+| **改进** | **安全、隐私与迁移** | daemon 只允许回环地址 + bearer 鉴权；每轮最小权限窄口工具；密钥只从环境变量读取；日志/诊断统一脱敏；旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移 | `bili_check`、`bili_diagnose`、`cc-bili-scroll migrate` |
+| **继承** | **原项目基础能力** | 内置 MIT 的 `vendor/bilibili-mcp`（搜索、字幕、评论、弹幕、收藏、发评论/私信等）；日报/判重表/月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试 | — |
 
 <a id="tools"></a>
 ## MCP 工具一览
@@ -730,11 +738,11 @@ cc-bili-scroll migrate --confirm --source "/path/to/old/bili-duty"
 - **它到底「刷」什么？** 每天按峰谷窗口自动跑一轮：搜索 / 首页推荐 / 关注 UP 取候选 → 硬筛选（播放量、软广、评分）→ 逐条读字幕判断 → 写日报 `out/<日期>.md`；按配置决定是否评论或私信你。
 - **一定要配置模型 API key 吗？** 不配置也能启动 daemon，搜索、字幕、视频打包下载等只读/MCP 工具照常可用；但自动刷、`bili_run_start`、私信回复会明确报 `provider_unconfigured`，不会假装完成或偷偷换模型。
 - **会自动发评论或私信吗？** 默认不会：`autoComment=false`、`mentionName` 为空、私信只处理账号主人本人；所有写操作都要你显式配置并受服务端额度/去重/闸门约束。
-- **支持哪些客户端？** 任何标准 MCP 客户端（Claude Code、Codex CLI、DSH 等）通过 `cc-bili-scroll mcp-stdio` 接入；客户端只做桥接，调度与任务在 daemon。
+- **支持哪些客户端？** 任意标准 stdio MCP 客户端（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等）通过 `cc-bili-scroll mcp-stdio` 接入；客户端只做桥接，调度与任务在 daemon。
 - **可以远程部署 / 多机访问吗？** 当前只允许本机回环地址 + bearer 令牌，不支持非回环绑定，也没有远程认证。
 - **我的数据存在哪里？会上传吗？** 全部落在本机 app home（默认项目目录或平台数据目录）：配置、凭证、日报、任务、私信上下文；除了调用你配置的 Provider 和 B站接口，不上传到任何地方；日志与诊断自动脱敏。
 - **为什么 npm registry 上搜不到？** 当前尚未发布到 npm registry；可用 `npm install -g github:Starcrackeriii/CC-bili-scroll` 或源码安装。
-- **和 dsh-bili-scroll 什么关系？** 本仓库 fork 自 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，是独立的 MCP 服务与 daemon，不再作为 DSH 插件加载；旧数据可用 `cc-bili-scroll migrate` 迁移。
+- **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent；旧数据可用 `cc-bili-scroll migrate` 迁移。
 - **视频打包下载需要额外装什么？** MCP 的 Python 环境里有 `yt-dlp`、PATH 里有 `ffmpeg`/`ffprobe`；想要本地转写再装 `faster-whisper`（见「[可选：本地转写与视频打包下载依赖](#install-asr)」）。下载视频用的登录 Cookie 来自 `bili_credential.json`（需先完成 B站扫码登录）。
 - **支持 Windows 吗？** 支持；常驻部署可用任务计划程序，见 [docs/service-windows.md](docs/service-windows.md)。当前不提供 Windows Service 安装。
 
