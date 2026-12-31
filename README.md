@@ -36,7 +36,7 @@
 - **每天自己刷一轮 B站。** 按峰谷时段自动运行：搜索 / 首页推荐 / 关注 UP 三条源，读字幕原文再判断，生成 Markdown 日报（档位 + 推荐理由 + 一句话点评）。
 - **只推值得看的。** 播放量硬底线（默认 8000）、软广/卖课硬过滤、综合打分排序（播放量 / 时效 / 时长 / 互动），方向外视频不进入日报、评论和私信。
 - **你的账号你做主。** 公开评论默认关闭；私信只响应账号主人本人；每条写操作受服务端额度 / 去重 / 语感闸门约束；密钥、凭证、私信正文不进日志与诊断。
-- **不只是读：还能打包下载视频。** `bili_download_pack_*` 用 MCP 自己的 yt-dlp + 已登录 Cookie，把一条视频下载成标准 **video-pack**（原视频 + 音轨 + 每 2 秒画面帧 + 本地转写 + B站字幕 + 元数据），交给另一个 AI 就能「读懂」整条视频。
+- **一句话搜索下载 AI 能够读取的视频。** `bili_download_pack_*` 用 yt-dlp + 已登录 Cookie，把视频下载成标准 **video-pack**：每 2 秒画面帧（1280×720）+ contact sheet、原音轨、带时间戳的本地转写、B站字幕、时间线与元数据均已对齐，信息完整且结构化，AI 可直接读取视频的画面与音频内容。
 
 <a id="overview"></a>
 ## 项目概况
@@ -510,7 +510,7 @@ daemon 运行后调用 MCP 工具：
 
 ### 视频打包下载（video-pack）
 
-新增 `bili_download_pack_start` / `bili_download_pack_result` 两个 MCP 工具：输入 BV 号，即可把一条视频下载并打包成给另一个 AI「读懂」用的标准资料包。
+新增 `bili_download_pack_start` / `bili_download_pack_result` 两个 MCP 工具：输入 BV 号，即可把一条视频下载并打包成标准 video-pack 资料包（画面帧、音频、转写、字幕与时间线对齐，对 AI 友好，便于直接读取理解视频内容）。
 
 ```
 <out_dir>/<视频名称>-<BV号>-package/
@@ -589,7 +589,7 @@ daemon 运行后调用 MCP 工具：
 
 | 类型 | 模块 | 相对原项目的新增 / 改进内容 | 入口 / 工具 |
 |---|---|---|---|
-| **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README，供其他 AI 理解视频画面与音频 | `bili_download_pack_start`、`bili_download_pack_result` |
+| **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README；画面、音频、文本按时间轴对齐，结构化程度高，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
 | **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
 | **新增** | **自有 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 的会话或凭据；配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入任意兼容模型；API key 只从环境变量或项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
