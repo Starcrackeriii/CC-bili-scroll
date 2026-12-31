@@ -224,530 +224,118 @@
 <a id="install"></a>
 ## 安装部署
 
-**两种部署方式功能完全相同，按使用场景任选：**
+**两种部署方式功能完全相同，按场景任选：**
 
 | 方式 | 适用场景 |
 |---|---|
-| **Docker 部署（推荐）** | 服务器 / NAS / 隔离环境；凭证与数据放在宿主机共享文件夹；内网其他机器上的通用 Agent 通过 HTTP MCP 连接 |
-| **源码 node 部署** | 与通用 Agent 同机部署，stdio 桥接接入（与历史版本行为完全一致） |
+| **Docker 部署（推荐）** | 服务器 / NAS；共享文件夹放凭证与数据；内网其他机器上的 Agent 通过 HTTP MCP 连接 |
+| **源码 node 部署** | 与通用 Agent 同机部署，stdio 桥接接入 |
 
 <a id="docker"></a>
-### Docker 部署（推荐 · 内网 HTTP MCP，供内网其他机器上的 Agent 使用）
-
-源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、52 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
-
-#### 1. 准备宿主机共享文件夹
-
-在宿主机准备一个共享目录（例如 `./data`），挂载到容器 `/data`（容器内的 app home / `BILI_DUTY_HOME`）。镜像默认设置 `BILI_MEMORY_DIR=/data/memory`，把所有记忆 / 档案类 Markdown 收拢到共享目录的 `memory/` 子目录：
-
-```text
-./data/                        # = 容器内 /data（宿主机共享文件夹）
-├── memory/                    # 统一记忆根（BILI_MEMORY_DIR=/data/memory）
-│   ├── persona/               # 确定性规则 / 人设（不自动改写）
-│   │   ├── duty.md            # 值班章程 / 人设与行为约定（可编辑，长期设定）
-│   │   ├── duty.md.new        # 章程新版（改过时另存，供手动合并）
-│   │   └── charter.sha256     # 章程版本账本
-│   ├── evidence/              # 既有运营台账 / 原始证据源
-│   │   ├── seen.md            # 判重表 / 投放记录
-│   │   ├── comments.md        # 评论台账
-│   │   ├── out/YYYY-MM-DD.md  # 每日日报
-│   │   ├── digest/YYYY-MM.md  # 月度归档
-│   │   └── reports/*.md       # 旧版 / 迁移的逐条视频笔记（只读）
-│   ├── conversations/         # 私信上下文记忆（按主人隔离的 JSON）
-│   ├── ledger/                # 运行态账本：state.json / verify-state.json / dm-deliveries.jsonl
-│   ├── tasks/                 # 持久化任务记录（<task-id>.json）
-│   ├── INDEX.md               # 自动生成的精简记忆索引；user/USER.md 为主人可读摘要
-│   └── core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-│                              # 分层学习记忆预留目录（见记忆系统设计文档）
-├── bili_credential.json       # B 站登录凭证（宿主机已有可直接放进来；没有则扫码登录后写回）
-├── config.json                # 普通设置（不含明文密钥）
-├── secrets/local-token        # 本地 MCP bearer 令牌
-├── state/                     # 仅运行期进程锁（service.lock）
-├── tmp/                       # 临时产物
-└── .hf-cache/                 # 本地转写模型缓存
-```
-
-- 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进共享目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
-- 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
-- 配置 `config.json`、统一记忆根 `memory/`（含 `conversations/`、`ledger/`、`tasks/`）、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在共享目录里，容器重建不丢。
-
-| 记忆 / 档案文件（`memory/` 下） | 内容 |
-|---|---|
-| `memory/persona/duty.md` | 值班章程 / 人设与行为约定（长期设定，可直接编辑；首次启动从镜像模板铺过来） |
-| `memory/evidence/seen.md` | 看过视频的判重表 / 投放记录 |
-| `memory/evidence/comments.md` | 评论台账 |
-| `memory/evidence/out/YYYY-MM-DD.md` | 每日日报 |
-| `memory/evidence/digest/YYYY-MM.md` | 月度归档 |
-| `memory/evidence/reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
-| `memory/conversations/<owner-hash>.json` | 私信上下文记忆（最近 20 条，可清除） |
-| `memory/ledger/state.json` | 运行态账本（配额 / tokenUsage / commentLedger / automation / dm 等） |
-| `memory/ledger/verify-state.json`、`memory/ledger/dm-deliveries.jsonl` | 评论复核账本 / 私信投递账本（按需生成） |
-| `memory/tasks/<task-id>.json` | 持久化任务记录与状态 |
-
-**统一记忆结构（源码与 Docker 相同）**：所有与记忆 / 档案相关的数据都在 `<appHome>/memory/` 下——确定性人设/规章放 `memory/persona/`，既有运营台账/证据源放 `memory/evidence/`，私信上下文记忆放 `memory/conversations/`，运行态账本放 `memory/ledger/`，持久任务放 `memory/tasks/`，并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录为记忆系统开发做铺垫。它们不会进镜像、不会进 git，容器重建/升级也不丢。自定义 memory / 人设 markdown 也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
-
-> 源码 node 部署同样默认使用 `<appHome>/memory/`；启动时会自动把旧布局（app home 根目录里的 `duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`、`conversations/`、`tasks/`、`state/state.json`、`verify-state.json`、`dm-deliveries.jsonl`）迁移到 `memory/` 对应子目录（目标已存在时不覆盖、不删除）。也可用 `BILI_MEMORY_DIR` 覆盖记忆根（必须在 app home 内）。
-
-**权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
-
-#### 2. 构建并启动
+### Docker 部署（推荐）
 
 ```bash
-docker build -t awesome-bilibili-bot .
+# 1. 准备宿主机共享目录（可把已有的 bili_credential.json 放进去；没有则启动后扫码登录）
+mkdir -p data
 
-docker run -d --name awesome-bilibili-bot \
-  --restart unless-stopped \
-  -p 38473:38473 \
-  -v "$PWD/data:/data" \
-  -e BILI_AGENT_API_KEY="你的 Provider API key" \
-  -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
-  -e BILI_PROVIDER_MODEL="your-model-name" \
-  awesome-bilibili-bot
-```
-
-或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
-
-```bash
+# 2. 构建并启动（Provider 配置写在 .env 或当前 shell 环境变量中；也可直接用 docker run）
+#    BILI_AGENT_API_KEY / BILI_PROVIDER_BASE_URL / BILI_PROVIDER_MODEL
 docker compose up -d --build
+
+# 等价 docker run：
+# docker build -t awesome-bilibili-bot .
+# docker run -d --name awesome-bilibili-bot --restart unless-stopped \
+#   -p 38473:38473 -v "$PWD/data:/data" \
+#   -e BILI_AGENT_API_KEY="你的 Provider API key" \
+#   -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
+#   -e BILI_PROVIDER_MODEL="your-model-name" \
+#   awesome-bilibili-bot
 ```
 
-镜像内置：Node ≥ 22、Python 虚拟环境（`vendor/bilibili-mcp/requirements.txt` + `faster-whisper` + `yt-dlp` + `av<17`）、`ffmpeg`；默认环境变量 `BILI_DUTY_HOME=/data`、`BILI_DAEMON_HOST=0.0.0.0`、`BILI_DAEMON_PORT=38473`、`BILI_DAEMON_ALLOW_REMOTE=1`（非回环绑定开关）。
+- 共享目录 `./data` 挂载到容器 `/data`：`memory/`（人设 `persona/duty.md`、日报、记忆、私信上下文、任务）、`config.json`、`bili_credential.json`、`secrets/local-token`、`.hf-cache/` 都在这里，容器重建不丢。
+- 镜像内置 Node、Python（含 `faster-whisper` / `yt-dlp`）与 `ffmpeg`；默认监听 `0.0.0.0:38473` 的 HTTP MCP（bearer 令牌鉴权）。
+- 权限：容器默认以 uid 1000 运行；共享目录属主不同时加 `--user "$(id -u):$(id -g)"`。
 
-#### 3. 在内网其他机器上注册 HTTP MCP
-
-本机 HTTP MCP 端点：`http://<docker 宿主机 IP>:38473/mcp`，请求必须带 `Authorization: Bearer <token>`。供内网其他机器上的 Agent 连接时需要该 token，位于宿主机共享目录 `<共享目录>/secrets/local-token`（首次启动 daemon 时生成，权限 0600；也可以在容器内 `cat /data/secrets/local-token` 查看）。
-
-支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
+**内网其他机器上的 Agent 连接 HTTP MCP**：
+- 端点 `http://<宿主机IP>:38473/mcp`，请求头 `Authorization: Bearer <token>`；
+- token 在共享目录 `secrets/local-token`（首次启动生成）。
 
 ```bash
 claude mcp add --transport http awesome-bilibili-bot \
-  http://<docker-host-ip>:38473/mcp \
-  --header "Authorization: Bearer <token>"
+  http://<宿主机IP>:38473/mcp --header "Authorization: Bearer <token>"
 ```
 
-通用 JSON 配置（字段名因客户端而异）：
-
-```json
-{
-  "mcpServers": {
-    "awesome-bilibili-bot": {
-      "type": "http",
-      "url": "http://<docker-host-ip>:38473/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
-    }
-  }
-}
-```
-
-仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
-
-#### 4. 安全提示
-
-- HTTP MCP 用 bearer 令牌鉴权，但默认是明文 HTTP：只建议在可信内网使用；需要跨网段/公网时请放在 TLS 反向代理之后（反代需透传 `Authorization` 头）；
-- 不要把 `38473` 端口直接暴露到公网；令牌泄露后在共享目录删除 `secrets/local-token` 并重启容器即可轮换；
-- 镜像不包含任何凭证或 Provider key（`.dockerignore` 已排除运行数据、`.env` 与本地共享目录）。
+> 仅建议在可信内网使用；跨网段/公网请放在 TLS 反代之后，不要把 `38473` 直接暴露公网。只支持 stdio 的客户端可走 `docker exec -i awesome-bilibili-bot node /app/bin/awesome-bilibili-bot.mjs mcp-stdio`。
 
 <a id="install-source-mode"></a>
-### 源码 node 部署（同机 Agent + stdio 桥接）
+### 源码 node 部署
 
-**两种使用方式（先分清）：**
+**前提**：Node.js ≥ 22、Python 3.10+（推荐 3.12；可直接 `venv`，或安装 `uv`）。
 
-| 你想做什么 | 需要什么 | 看哪份文档 |
-|---|---|---|
-| 让 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等 Agent 调用刷B站工具 | 先装好并运行 daemon；客户端配置 `awesome-bilibili-bot mcp-stdio` 桥接 | [docs/mcp-clients.md](docs/mcp-clients.md) |
-| 让刷B站每天自动跑、监听主人私信 | 把 `awesome-bilibili-bot daemon` 配成常驻服务 | Linux：[docs/service-linux.md](docs/service-linux.md)<br>Windows：[docs/service-windows.md](docs/service-windows.md) |
-| 在 Docker 中运行，让内网另一台机器上的 Agent 用 HTTP 连接 | Docker 镜像 + 宿主机共享文件夹（凭证/数据）+ HTTP MCP | 见「[Docker 部署](#docker)」 |
+```bash
+git clone https://github.com/Starcrackeriii/awesome-bilibili-bot.git
+cd awesome-bilibili-bot && npm install
+
+# Python 依赖（推荐 uv；也可 python3 -m venv）
+uv venv --seed --python 3.12 ./.venv
+uv pip install --python ./.venv/bin/python -r vendor/bilibili-mcp/requirements.txt
+# 可选：本地转写 + 视频打包下载（另需系统 ffmpeg）
+uv pip install --python ./.venv/bin/python faster-whisper yt-dlp 'av>=12,<17'
+```
+
+<a id="install-python"></a>
+- **pythonPath**：在 `config.json` 把 `pythonPath` 设为 venv 的绝对路径（如 `/path/to/awesome-bilibili-bot/.venv/bin/python`），改完重启 daemon。完整说明（含 Windows 命令）见「[配置与 app home](#config)」及 [docs/service-windows.md](docs/service-windows.md)。
+
+<a id="install-provider"></a>
+- **Provider**：项目根 `.env` 填入：
+
+  ```dotenv
+  BILI_AGENT_API_KEY=你的 Provider API key
+  BILI_PROVIDER_BASE_URL=https://api.example.com/v1
+  BILI_PROVIDER_MODEL=your-model-name
+  BILI_PROVIDER_SUPPORTS_IMAGES=false
+  ```
+
+  检查配置：`node bin/awesome-bilibili-bot.mjs provider check`（只输出字段，不打印密钥）。
+
+<a id="install-daemon"></a>
+**启动 daemon**：
+
+```bash
+node bin/awesome-bilibili-bot.mjs daemon
+# 或 npm link 后：awesome-bilibili-bot daemon
+```
+
+常驻部署（systemd 用户服务 / Windows 任务计划程序）见 [docs/service-linux.md](docs/service-linux.md) / [docs/service-windows.md](docs/service-windows.md)。
 
 ```mermaid
 flowchart LR
-    A["通用 MCP 客户端<br/>Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH"] -->|"stdio: awesome-bilibili-bot mcp-stdio"| B["awesome-bilibili-bot daemon<br/>回环 HTTP MCP + bearer 令牌"]
-    B --> C["自动化调度 / 私信监听 / 持久化任务"]
-    B --> D["内置 Agent Core + OpenAI 兼容 Provider"]
-    B --> E["Python MCP 后端<br/>vendor/bilibili-mcp"]
-    E --> F[("B站")]
+    A["MCP 客户端<br/>Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH"] -->|"stdio: awesome-bilibili-bot mcp-stdio"| B["awesome-bilibili-bot daemon<br/>回环 HTTP MCP + bearer 令牌"]
+    B --> C["调度 / 私信监听 / 记忆与持久任务"]
+    B --> D["内置 Agent Core + Provider"]
+    B --> E["Python MCP 后端"] --> F[("B站")]
     A -.->|"tools/list · tools/call 只转发"| B
 ```
 
-> `mcp-stdio` **只做桥接**，不会启动调度器、私信监听或后台任务。daemon 不在运行时，客户端会收到明确的连接失败，自动任务也不会运行。反过来，客户端全部断开不会影响 daemon 继续调度。
->
-> daemon 默认只监听本机回环地址 `127.0.0.1:38473`（MCP 路径 `/mcp`）并使用本地 bearer 令牌鉴权；非回环绑定默认拒绝，只有显式设置 `BILI_DAEMON_ALLOW_REMOTE=1` 时（例如 Docker 部署，见「[Docker 部署](#docker)」）才允许绑定 `0.0.0.0` / 内网 IP，且仍强制 bearer 令牌校验（无远程 Provider 认证）。不同 MCP 客户端在 UI、图片呈现、工具命名、审批提示、超时等方面可能不同；稳定契约是 MCP 工具 schema 与输出结构，业务授权 / 安全闸门始终在服务端，不依赖客户端审批 UI。
-
-**环境要求：**
-
-- **Node.js ≥ 22**（自带 `npm`）
-- **Python 3.10+ 或 `uv`**（用于 B 站 Python 后端；推荐 Python 3.12）
-- 支持 Linux 与 Windows；常驻服务指南分别见 [service-linux.md](docs/service-linux.md) 和 [service-windows.md](docs/service-windows.md)
-
-**最短路径（5 步）：**
-
-```bash
-# 1. 获取代码 + Node 依赖
-git clone https://github.com/Starcrackeriii/awesome-bilibili-bot.git
-cd awesome-bilibili-bot
-npm install
-
-# 2. 建 Python 虚拟环境并装依赖（推荐 uv；没有 uv 用 python3 -m venv）
-uv venv --seed --python 3.12 ./.venv
-uv pip install --python ./.venv/bin/python -r vendor/bilibili-mcp/requirements.txt
-
-# 3. 配置 config.json：pythonPath 指向 venv 的绝对路径（示例）
-#    /path/to/awesome-bilibili-bot/.venv/bin/python
-
-# 4. 在项目根 .env 填入 Provider 配置（BILI_AGENT_API_KEY 等），然后启动 daemon
-node bin/awesome-bilibili-bot.mjs daemon
-
-# 5. 把 MCP 客户端接到桥接入口
-claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
-  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
-```
-
-下面按步骤展开；每一步的完整命令（含 Windows PowerShell）都在对应小节里。
-
-<a id="install-source"></a>
-#### 1. 获取代码与 Node 依赖
-
-**方式一：从源码安装（当前可用）**
-
-```bash
-git clone https://github.com/Starcrackeriii/awesome-bilibili-bot.git
-cd awesome-bilibili-bot
-npm install
-
-# 可选：让 awesome-bilibili-bot 命令进入 PATH
-npm link
-
-# 产物验证
-node bin/awesome-bilibili-bot.mjs --help
-# 或链接后：awesome-bilibili-bot --help
-```
-
-源码部署时 **app home 默认就是项目目录本身**（`config.json`、凭证、`state/`、`out/` 等都在项目根，已被 `.gitignore` 忽略）。
-
-**方式二：通过 npm 从 GitHub 安装（当前可用，无需等 npm 发布）**
-
-```bash
-npm install -g github:Starcrackeriii/awesome-bilibili-bot
-awesome-bilibili-bot --help
-```
-
-> 这种方式直接把本仓库作为 npm 包安装；全局包位于 `node_modules` 时，app home 会退回平台数据目录（Linux `~/.local/share/awesome-bilibili-bot`，Windows `%LOCALAPPDATA%\awesome-bilibili-bot`），可用 `BILI_DUTY_HOME` 覆盖。
-
-**方式三：npm registry 全局安装（当前尚未发布）**
-
-```bash
-# 当前 npm registry 上还没有 awesome-bilibili-bot（会被 404）；发布后可用：
-npm install -g awesome-bilibili-bot
-```
-
-> 注意：npm 上的 `dsh-bili-scroll` 是**原 DSH 插件**，不是本独立版；本仓库的包名是 `awesome-bilibili-bot`。
-
-**安装后可用命令：**
-
-```text
-awesome-bilibili-bot daemon                    启动常驻服务（调度器 + 回环 HTTP MCP）
-awesome-bilibili-bot mcp-stdio                 把 stdio MCP 桥接到运行中的 daemon（不启动调度）
-awesome-bilibili-bot migrate --preview         预览从旧 DSH 家目录到 app home 的迁移（只读）
-awesome-bilibili-bot migrate --confirm         确认并执行迁移（冲突目标先备份）
-awesome-bilibili-bot diagnose                  输出脱敏诊断信息
-awesome-bilibili-bot provider check            检查 Provider 配置（只报字段，不打印密钥）
-awesome-bilibili-bot --help                    显示帮助
-```
-
-若未做全局链接，用 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs ...` 等价调用。
-
-也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并在临时 app home + 回环临时端口上启动一次 daemon、经 MCP SDK 握手、调用 `bili_status` 后优雅停止，不碰真实数据/凭证）。
-
-<a id="install-python"></a>
-#### 2. 手动安装 Python / uv 依赖（必读）
-
-**`bili_setup` 是只读就绪探针，不会自动安装任何东西。** 早期版本设置页里的
-「装主依赖 / 装转写依赖」安装器没有移植到独立版；请手动创建虚拟环境并安装依赖。
-
-主运行时依赖见 [`vendor/bilibili-mcp/requirements.txt`](vendor/bilibili-mcp/requirements.txt)：
-`bilibili-api-python`（>=17.4.1,<18）、`aiohttp`、`mcp`（**必须 <2**）、`qrcode[pil]`、`Pillow`。
-需要 Python 3.10+；实践推荐 **Python 3.12**（3.14+ 可能缺少部分依赖的 wheel）。
-
-app home 默认位置：
-
-- **项目目录本身**（从源码/项目目录部署时；`config.json`、凭证、`state/`、`out/`、`.hf-cache/` 等都在项目根）
-- 仅当包位于 `node_modules`（npm 全局安装，包目录不应写用户数据）时才退回平台数据目录：
-  Linux `$XDG_DATA_HOME/awesome-bilibili-bot`（默认 `~/.local/share/awesome-bilibili-bot`）；
-  Windows `%LOCALAPPDATA%\awesome-bilibili-bot`
-- 可用环境变量 `BILI_DUTY_HOME` 覆盖（daemon、桥接进程、CLI 必须指向同一个目录）
-
-**Linux / 通用命令：**
-
-```bash
-export APP_HOME="${BILI_DUTY_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/awesome-bilibili-bot}"
-export PKG_DIR="/absolute/path/to/awesome-bilibili-bot"   # 仓库目录或 npm 全局包目录
-mkdir -p "$APP_HOME"
-
-# 方式 A：有 uv（推荐；可以 --python 3.12）
-uv venv --seed --python 3.12 "$APP_HOME/.venv"
-uv pip install --python "$APP_HOME/.venv/bin/python" -r "$PKG_DIR/vendor/bilibili-mcp/requirements.txt"
-
-# 方式 B：只有系统 Python
-python3 -m venv "$APP_HOME/.venv"
-"$APP_HOME/.venv/bin/python" -m pip install -r "$PKG_DIR/vendor/bilibili-mcp/requirements.txt"
-
-# 用同一个解释器验证 import
-"$APP_HOME/.venv/bin/python" -c 'import bilibili_api, mcp, qrcode, PIL; print("imports ok")'
-```
-
-**Windows 命令（PowerShell）：**
-
-```powershell
-$env:APP_HOME = "$env:LOCALAPPDATA\awesome-bilibili-bot"
-$env:PKG_DIR  = "C:\Users\<user>\awesome-bilibili-bot"   # 或 npm 全局包目录
-New-Item -ItemType Directory -Force $env:APP_HOME | Out-Null
-
-# 方式 A：有 uv
-uv venv --seed --python 3.12 "$env:APP_HOME\.venv"
-uv pip install --python "$env:APP_HOME\.venv\Scripts\python.exe" `
-  -r "$env:PKG_DIR\vendor\bilibili-mcp\requirements.txt"
-
-# 方式 B：只有系统 Python
-python -m venv "$env:APP_HOME\.venv"
-& "$env:APP_HOME\.venv\Scripts\python.exe" -m pip install `
-  -r "$env:PKG_DIR\vendor\bilibili-mcp\requirements.txt"
-
-& "$env:APP_HOME\.venv\Scripts\python.exe" -c "import bilibili_api, mcp, qrcode, PIL; print('imports ok')"
-```
-
-**把 `pythonPath` 指向 venv（并重启 daemon）：**
-
-配置项 `pythonPath` 默认是 `"python"`（系统 PATH 上的 python）。建议在 `<appHome>/config.json` 中把
-`pythonPath` 写成**绝对路径**：
-
-```json
-{
-  "pythonPath": "/home/<user>/.local/share/awesome-bilibili-bot/.venv/bin/python"
-}
-```
-
-```json
-{
-  "pythonPath": "C:\\Users\\<user>\\AppData\\Local\\awesome-bilibili-bot\\.venv\\Scripts\\python.exe"
-}
-```
-
-或等 daemon 运行后用 MCP `bili_config_update` 更新 —— **工具参数必须把字段包在 `patch` 里**：
-
-```json
-{
-  "patch": {
-    "pythonPath": "/home/<user>/.local/share/awesome-bilibili-bot/.venv/bin/python"
-  }
-}
-```
-
-（Windows 把 `pythonPath` 换成上面的 `C:\\Users\\...\\Scripts\\python.exe` 即可。）
-
-**为什么建议写绝对路径**：daemon 通常以 systemd 用户服务 / Windows 任务计划程序 / 桌面组件启动，
-它们的 `PATH` 往往和你登录终端里的不同，`"python"` 很容易指到没装依赖的系统 Python；相对路径又是
-相对 daemon 的工作目录（app home）解析，极容易指错。绝对路径明确指向 venv 里的解释器，最不容易出岔子。
-
-**`pythonPath` 只在 daemon 启动时读取，改完必须重启 daemon。** daemon 启动时会把
-`mcp_server.py`、`asr.py`、`pack.py`、`favops.py` 从包内铺到 `<appHome>/`（并维护可编辑的 `duty.md` 值班章程），
-所以运行时脚本不需要手动复制；如果 `bili_check` 提示运行脚本缺失，重启一次 daemon 即可重新铺好。
-
-<a id="install-asr"></a>
-#### 3. 可选：本地转写（ASR）与视频打包下载依赖
-
-`transcribe` 默认关闭。开启后（配置 `transcribe: true`）需要 `faster-whisper`、`yt-dlp`，
-并把 `av` 钉在 `<17`（`faster-whisper` 1.2.x 需要的参数在 av 17+ 被移除）。推荐 Python 3.12。
-
-> **视频打包下载**（`bili_download_pack_start` / `bili_download_pack_result`）需要 `yt-dlp` 在 MCP 的 Python 环境里，以及 `ffmpeg` / `ffprobe` 在 PATH 中；包内的本地转写需要 `faster-whisper`（没装也能下载，只是不生成 transcript）。
-
-转写依赖有两个放法（daemon 两者都认）：
-
-- **和主环境共用同一个 venv（推荐，部署最简单）**：把上面三个包装进 `pythonPath` 指向的那个环境
-  （例如项目根的 `./.venv`），daemon 检测到 `pythonPath` 解释器能 `import faster_whisper, yt_dlp, av`
-  就判定 `asrInstalled=true`；
-- **独立环境 `<appHome>/.venv-asr`**：单独再建一个 venv，daemon 只要看到该目录存在就判定已安装。
-
-共用 venv 的装法（项目根 `./.venv` 为例，在项目目录执行）：
-
-```bash
-uv pip install --python ./.venv/bin/python faster-whisper yt-dlp 'av>=12,<17'
-# 可选：预热模型（Whisper 模型缓存到 app home 的 .hf-cache）
-HF_ENDPOINT=https://hf-mirror.com HF_HOME="$APP_HOME/.hf-cache" HF_HUB_DISABLE_XET=1 \
-  ./.venv/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("small")'
-```
-
-如果选独立环境，改成建 `$APP_HOME/.venv-asr` 并用它的解释器安装同样的包：
-
-```bash
-uv venv --seed --python 3.12 "$APP_HOME/.venv-asr"
-uv pip install --python "$APP_HOME/.venv-asr/bin/python" faster-whisper yt-dlp 'av>=12,<17'
-```
-
-Windows 对应 `.venv\Scripts\python.exe` 或 `.venv-asr\Scripts\python.exe`（完整命令见
-[docs/service-windows.md](docs/service-windows.md)）。装好后重启 daemon。
-
-转写子进程启动后会脱离当前轮次继续跑，结果落盘在 `<appHome>/tmp/<bvid>.txt`（`job_id→bvid` 映射在
-`<appHome>/tmp/jobs/`）；下一轮或 daemon 重启后仍可用 `bili_transcribe_result(job_id)` 取回，
-已经转过的视频再次调用 `bili_transcribe` / `bili_transcribe_start` 会直接返回已有结果、不重跑。
-
-<a id="install-provider"></a>
-#### 4. 用项目根 `.env` 配置 Provider（模型）
-
-内置 Agent Core（`bili_run_start` 与自动调度/私信回复）通过项目自己的 Provider 调用模型，
-不读取 DSH/Codex/Claude Code 的会话或凭据。首个 Provider 是 **OpenAI-compatible chat-completions API**：
-
-- **API key**：只从 daemon 进程环境变量 `BILI_AGENT_API_KEY` 读取；**绝不来自 `config.json`**，
-  不写入配置、不打印到日志/诊断。旧配置里任何密钥字段都会被丢弃/拒绝。修改环境变量后重启 daemon。
-- **普通配置字段**（通过 MCP `bili_config_update` 或编辑 `<appHome>/config.json`）：
-
-| 字段 | 默认值 | 说明 |
-|---|---|---|
-| `providerBaseUrl` | `""` | Provider base URL。默认只接受 `https://`；适配器会自动补 `/chat/completions`（已带则不重复）。不接受带用户名/密码的 URL，也不接受查询字符串（`?...` —— 避免把密钥藏在 URL 里被配置/状态/诊断输出回显）。 |
-| `providerModel` | `""` | 模型名。 |
-| `providerSupportsImages` | `false` | 声明该模型/Provider 是否支持图片输入（传给 Provider 能力）。 |
-| `allowInsecureLocalProvider` | `false` | 仅当设为 `true` 时才允许 `http://localhost` / `http://127.0.0.1` / `http://[::1]` 本机测试端点；其他 `http://` 一律无效。 |
-
-仓库根目录自带一个**不含任何真实密钥的 `.env` 模板**（`BILI_AGENT_API_KEY` 等均为占位符/注释，见仓库里的 `.env`）。本地使用时填入自己的真实值；真实 `.env` 含密钥时**不要提交到 git**（本地可用 `git update-index --skip-worktree .env` 隐藏修改）。
-
-`daemon`、`diagnose`、`provider check` 启动时会自动加载它（`mcp-stdio` 桥接不会加载，密钥不进客户端进程）：
-
-```dotenv
-BILI_AGENT_API_KEY=你的 Provider API key
-BILI_PROVIDER_BASE_URL=https://api.example.com/v1
-BILI_PROVIDER_MODEL=your-model-name
-BILI_PROVIDER_SUPPORTS_IMAGES=false
-```
-
-- 环境变量里的 `BILI_PROVIDER_BASE_URL` / `BILI_PROVIDER_MODEL` / `BILI_PROVIDER_SUPPORTS_IMAGES`
-  会覆盖 `config.json` 里对应的 `providerBaseUrl` / `providerModel` / `providerSupportsImages`；
-- `BILI_AGENT_API_KEY` 仍然只从环境变量（或这个 `.env`）读取，绝不写入 `config.json`、日志或仓库；
-- 重启 daemon 后生效：`node bin/awesome-bilibili-bot.mjs daemon`（无需再手动 `export`）。
-
-通过 MCP 更新示例（`patch` 只接受文档化字段；密钥字段会被拒绝）：
-
-```json
-{
-  "patch": {
-    "providerBaseUrl": "https://api.example.com/v1",
-    "providerModel": "your-model-name",
-    "providerSupportsImages": false,
-    "allowInsecureLocalProvider": false
-  }
-}
-```
-
-检查配置（只打印字段，不打印 key；退出码 0 = 已配置，1 = 未配置）：
-
-```bash
-awesome-bilibili-bot provider check
-# 输出示例：
-# {
-#   "configured": true,
-#   "baseUrl": "https://api.example.com/v1",
-#   "model": "your-model-name",
-#   "supportsImages": false
-# }
-```
-
-例如在 Linux systemd 服务中，`BILI_AGENT_API_KEY` 放在 `~/.config/awesome-bilibili-bot/env`（`chmod 600`），
-详见 [docs/service-linux.md](docs/service-linux.md)；Windows 可用用户环境变量或受限文件，详见
-[docs/service-windows.md](docs/service-windows.md)。
-
-> **Provider 未配置时**：daemon 仍可正常启动，只读 MCP 工具（搜索、状态、配置读取等）照常可用；
-> `bili_run_start` 手动任务会明确以 `provider_unconfigured` 失败并记录原因；自动调度则直接跳过
-> （`provider_unconfigured`），不会创建任务、也不会消耗当天的窗口额度。不会假装完成或偷偷改用其他模型。
-
-<a id="install-daemon"></a>
-#### 5. 启动常驻 daemon
-
-最小前台启动（适合先验证配置）：
-
-```bash
-BILI_AGENT_API_KEY="your-provider-key" awesome-bilibili-bot daemon
-# 或（未全局链接时）
-BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs daemon
-```
-
-启动成功后会打印 endpoint 与脱敏 setup hints，例如：
-
-```text
-awesome-bilibili-bot daemon listening on http://127.0.0.1:38473/mcp
-```
-
-- daemon 先获取单实例锁（同一 app home 只允许一个实例；重复启动会明确失败）、生成本地令牌、铺运行时脚本与
-  章程、启动回环 HTTP MCP，再启动自动化服务（调度器、私信监听、延迟任务恢复）。
-- 监听地址/端口/路径环境变量：`BILI_DAEMON_HOST`（默认 `127.0.0.1`；默认只允许回环地址，显式设置 `BILI_DAEMON_ALLOW_REMOTE=1` 后才允许绑定非回环 IP 如 `0.0.0.0`）、
-  `BILI_DAEMON_PORT`（默认 `38473`；`0` 为临时端口，适合测试）、`BILI_DAEMON_PATH`（默认 `/mcp`）。
-  客户端桥接的目标端点用 `BILI_DAEMON_URL`（默认 `http://127.0.0.1:38473/mcp`；stdio 桥接仍只允许回环 endpoint）。
-- 前台运行时 `Ctrl+C`（SIGINT）或 SIGTERM 会优雅停止：停止接受新工作、协作取消并排空在途任务
-  （未完成活动任务落为 `cancelled`，不伪造完成）、关闭 HTTP 与 Python 子进程、释放服务锁后退出 0。
-- **没有 `awesome-bilibili-bot status` 子命令**：状态通过 MCP `bili_status`/`bili_check`/`bili_selfcheck`/
-  `bili_diagnose` 或 CLI `awesome-bilibili-bot diagnose`、`awesome-bilibili-bot provider check` 查看。
-- 日志（CLI logger）写到 stderr 且自动脱敏；`diagnose` 可包含 `duty.log` 尾部（若存在）并遮蔽私信与凭证。
-  常驻部署请用系统服务管理器收集日志并设置自动重启：
-  - Linux：[docs/service-linux.md](docs/service-linux.md)（systemd 用户服务，密钥放权限 600 的 EnvironmentFile）
-  - Windows：[docs/service-windows.md](docs/service-windows.md)（任务计划程序登录时启动 + 失败重启；
-    当前**不提供** Windows Service 安装）
-
 <a id="install-mcp-client"></a>
-#### 6. 注册 MCP 客户端（Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等）
-
-装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`awesome-bilibili-bot mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
+**注册 MCP 客户端**（Claude Code / Codex 示例；OpenCode、Pi Agent、WorkBuddy、DSH 等任意 stdio MCP 客户端填同样的 command/args）：
 
 ```bash
-# 已把 awesome-bilibili-bot 放进 PATH（npm link / npm 全局安装）
-# Claude Code（user 范围全局注册）
 claude mcp add --scope user --transport stdio awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
-
-# Codex CLI
 codex mcp add awesome-bilibili-bot -- awesome-bilibili-bot mcp-stdio
+# 未 npm link / 全局安装时：command 用 node，args 用 /绝对路径/bin/awesome-bilibili-bot.mjs mcp-stdio
 ```
 
-未全局安装时，把命令换成 `node /绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio`：
-
-```bash
-claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
-  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
-
-codex mcp add awesome-bilibili-bot -- \
-  node /absolute/path/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs mcp-stdio
-```
-
-- **Claude Code** 也会读取项目根 `.mcp.json`（可写 `"type": "stdio"`、`"command": "node"`、`"args": [...]`，不要提交凭据）；注册后重启会话，用 `claude mcp list` 或 `/mcp` 检查。
-- **Codex** 也支持 `~/.codex/config.toml` 的 `[mcp_servers.awesome-bilibili-bot]`（`command` + `args`，可配 `startup_timeout_sec = 20` / `tool_timeout_sec = 120`）；修改后用 `codex mcp list` 或 `/mcp` 检查。
-- **DSH** 把本产品当普通 MCP 客户端接入（不再装旧 DSH 插件）：在 profile 的 `cordis.patch.yml` 里用 `@deepseek-ai/dsh-mcp-client` 配置 `transport: stdio`、`command: node`、`args: [.../bin/awesome-bilibili-bot.mjs, mcp-stdio]`，改动后重载配置并新建 Session；完整 YAML 示例见 [docs/mcp-clients.md](docs/mcp-clients.md)。
-- **OpenCode / Pi Agent / WorkBuddy 等任意标准 stdio MCP 客户端**：在客户端的 MCP 配置里用同样的入口即可 —— `command` 填 `awesome-bilibili-bot`、`args` 填 `["mcp-stdio"]`；未全局安装时 `command` 填 `node`、`args` 填 `["/绝对路径/to/awesome-bilibili-bot/bin/awesome-bilibili-bot.mjs", "mcp-stdio"]`（各客户端的字段名/配置文件位置不同，以各自文档为准）。
-- 如果 daemon 使用自定义 app home，在客户端条目里加环境变量 `BILI_DUTY_HOME=/absolute/path/to/app-home`（只放路径，不放密钥）。
-
-更完整的客户端配置、Windows 路径、超时与差异说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
-
-> 旧版 DSH 插件的安装方式已不再适用；旧 DSH 插件用户请先看下面的「[从旧 DSH 插件迁移](#migrate)」。
+`mcp-stdio` 只做桥接，不启动调度；daemon 不在时客户端会明确报连接失败。更多客户端与 Windows 配置见 [docs/mcp-clients.md](docs/mcp-clients.md)。
 
 <a id="install-login"></a>
-#### 7. B 站登录
+**登录 B 站**：通过 MCP 调用 `bili_login_start` → 手机 B站扫码确认 → `bili_login_poll(key)`；`bili_whoami` 确认身份。凭证仅保存在 `<appHome>/bili_credential.json`，不返回、不上传。
 
-登录通过 MCP 工具完成（先启动 daemon，再把客户端接到 `awesome-bilibili-bot mcp-stdio`）：
-
-1. 调用 `bili_login_start`：返回二维码 `key` 与登录 `url`（若登录服务支持还会附带 `qr` 图片）。
-2. 用手机 B 站 App 扫码/打开链接并确认 —— **确认时选「记住我 / 长期」**（选 24 小时明天就得重扫）。
-3. 调用 `bili_login_poll({ "key": "<上一步的 key>" })`，状态会依次返回 `waiting` / `scanned` / `ok` /
-   `expired`；成功后返回 `state: "ok"`、`saved: true`。
-4. 可用 `bili_whoami` 确认当前登录身份（`loggedIn`、`uid`、`username`）。
-
-凭证只写入本机 app home：`<appHome>/bili_credential.json`（登录时自动尽力收紧为仅当前用户可读），
-**绝不在工具结果、日志或诊断中返回**，也不会上传到任何地方。若二维码图片没渲染出来，直接打开返回的
-`url` 用 B 站 App 扫码即可。
+<a id="install-asr"></a>
+**可选 ASR**：已在上方安装命令包含；首次转写自动下载模型到 `<appHome>/.hf-cache/`，装好后重启 daemon。
 
 <a id="install-check"></a>
-#### 8. 自检
-
-daemon 运行后调用 MCP 工具：
-
-- `bili_setup`：只读就绪探针（`mode: "probe"`, `probeOnly: true`, `started: false`）—— 检查
-  `mcp_server.py` 是否已铺好、`pythonPath` 是否可执行、`import mcp, bilibili_api` 是否通过；
-  **不会安装或启动安装**。依赖缺失时请回到「[手动安装 Python 依赖](#install-python)」。
-- `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
-  附带 daemon 状态与任务存储可读性。
-- `bili_diagnose` / CLI `awesome-bilibili-bot diagnose`：输出脱敏诊断信息。
+**自检**：MCP `bili_setup`（只读就绪探针）、`bili_check` / `bili_selfcheck`，或 CLI `awesome-bilibili-bot diagnose`；`bili_diagnose` 输出脱敏诊断。依赖缺失时 `bili_setup` 会如实列出。
 
 <a id="config"></a>
 ## 配置与 app home
