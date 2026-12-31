@@ -37,6 +37,7 @@ import { defaultMemoryDir, ensureMemoryLayout, migrateLegacyMemoryLayout, person
 import { createBilibiliCore } from '../lib/bilibili-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
 import { createMemoryStore } from '../lib/memory-store.mjs'
+import { createMemoryConsolidator } from '../lib/memory-consolidator.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 import { createConversationStore } from '../lib/conversation-store.mjs'
 import { createHistoryService } from '../lib/history-service.mjs'
@@ -1075,6 +1076,7 @@ export async function startDaemon(options = {}) {
     const clock = typeof opts.clock === 'function' ? opts.clock : (opts.clock ?? Date.now)
     const stateStore = opts.stateStore ?? createStateStore({ appHome: home, memoryDir, clock })
     const memoryStore = opts.memoryStore ?? createMemoryStore({ appHome: home, memoryDir })
+    const memoryConsolidator = opts.memoryConsolidator ?? createMemoryConsolidator({ memoryStore, appHome: home, memoryDir, clock })
     const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, memoryDir, clock })
     const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, memoryDir, clock })
 
@@ -1223,6 +1225,7 @@ export async function startDaemon(options = {}) {
         timers: opts.timers ?? null,
         lock: automationLock,
         memoryStore,
+        memoryConsolidator,
       }
       automationService = typeof opts.automationServiceFactory === 'function'
         ? await opts.automationServiceFactory(automationDeps)
@@ -1431,6 +1434,7 @@ export async function startDaemon(options = {}) {
       configStore: { value: configStore, enumerable: false },
       stateStore: { value: stateStore, enumerable: false },
       memoryStore: { value: memoryStore, enumerable: false },
+      memoryConsolidator: { value: memoryConsolidator, enumerable: false },
       taskStore: { value: taskStore, enumerable: false },
       conversationStore: { value: conversationStore, enumerable: false },
       historyService: { value: historyService, enumerable: false },

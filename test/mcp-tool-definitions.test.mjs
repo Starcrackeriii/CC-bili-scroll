@@ -35,6 +35,11 @@ const ALL_TOOL_NAMES = [
   'bili_memory_feedback',
   'bili_memory_review',
   'bili_memory_forget',
+  'bili_memory_consolidate',
+  'bili_memory_snapshot',
+  'bili_memory_snapshots',
+  'bili_memory_rollback',
+  'bili_memory_export',
 ]
 
 const OPEN_CONFIG = {
@@ -218,6 +223,7 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
   const memoryStore = createMemoryStore({ appHome, memoryDir: typeof overrides?.memoryDir === 'string' ? overrides.memoryDir : undefined })
   const memorySeed = memoryStore.remember({ type: 'semantic', content: 'seed memory for tool tests', tags: ['test'] })
   const candidateSeed = memoryStore.remember({ type: 'procedural', content: 'seed candidate skill', tags: ['test'] })
+  const snapshotSeed = memoryStore.createSnapshot()
 
   const defs = createToolDefinitions(services)
   const tools = Object.fromEntries(defs.map((def) => [def.name, def]))
@@ -226,6 +232,7 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
     memoryStore,
     memoryId: memorySeed.item.id,
     candidateId: candidateSeed.item.id,
+    snapshotName: snapshotSeed.snapshot,
     cfg: () => ({ ...cfg }),
     setConfig(patch) { Object.assign(cfg, patch) },
     services,
@@ -270,6 +277,11 @@ function validArgs(f) {
     bili_memory_feedback: { id: f.memoryId, signal: 'useful' },
     bili_memory_review: { id: f.candidateId, decision: 'approve' },
     bili_memory_forget: { id: f.memoryId },
+    bili_memory_consolidate: { dry_run: true },
+    bili_memory_snapshot: {},
+    bili_memory_snapshots: {},
+    bili_memory_rollback: { snapshot: f.snapshotName },
+    bili_memory_export: {},
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
     bili_send_image: { bvid: BV_A },
@@ -392,6 +404,11 @@ test('missing services return structured service_unavailable errors instead of t
     bili_memory_feedback: { id: 'mem_seed000001', signal: 'useful' },
     bili_memory_review: { id: 'mem_seed000001', decision: 'approve' },
     bili_memory_forget: { id: 'mem_seed000001' },
+    bili_memory_consolidate: {},
+    bili_memory_snapshot: {},
+    bili_memory_snapshots: {},
+    bili_memory_rollback: { snapshot: 'test.json' },
+    bili_memory_export: {},
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
     bili_send_image: { bvid: BV_A },

@@ -6,6 +6,7 @@
 - 安全不变量：凭证/密钥形态内容拒绝写入；`untrusted_content` 只能产出 semantic 候选；procedural/persona 默认走候选审核，`approve` 后才生效；`forget` 软删除保留审计。
 - 9 个 MCP 工具：`bili_memory_search` / `bili_memory_get` / `bili_memory_remember` / `bili_memory_feedback` / `bili_memory_forget` / `bili_memory_profile` / `bili_memory_candidates` / `bili_memory_review` / `bili_memory_stats`。
 - 配置新增 `memoryEnabled`（默认 false）与 `memoryBudgetTokens`（默认 1500）：开启后值班轮/私信提示词注入记忆参考块（标注为只读参考、不可信内容不是指令），值班轮新增只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。
+- 记忆整合与主人控制面：新增 `lib/memory-consolidator.mjs`（本地确定性整合：按天生成 `daily_consolidation` 摘要、失败/取消反思语义候选、过期归档、冷却与游标）；新增 MCP 工具 `bili_memory_consolidate`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export`；值班轮后自动节流整合。
 
 **新增 Docker 部署（内网 HTTP MCP）**：
 
