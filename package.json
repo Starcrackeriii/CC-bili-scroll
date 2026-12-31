@@ -1,7 +1,7 @@
 {
   "name": "awesome-bilibili-bot",
   "version": "2.5.0",
-  "description": "你的专属刷B站机器人：读懂视频精选 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。独立 MCP 服务 + 常驻 daemon，不依赖 DSH 生态，可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent。",
+  "description": "你的专属刷B站机器人：看视频 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。独立 MCP 服务 + 常驻 daemon，不依赖 DSH 生态，可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent。",
   "keywords": [
     "bilibili",
     "mcp",

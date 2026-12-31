@@ -2,7 +2,7 @@
 
 <h1>awesome-bilibili-bot</h1>
 
-<p><strong>你的专属刷 B 站机器人：读懂视频精选 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。</strong></p>
+<p><strong>你的专属刷 B 站机器人：看视频 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。</strong></p>
 
 <p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：独立 MCP 服务 + 常驻 daemon，可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent，Linux / Windows 通用，并带来通用适配、多项改进与功能增强。</p>
 
@@ -34,7 +34,7 @@
 <a id="features"></a>
 ## 功能与支持模块
 
-当前项目支持的功能总览（相对原项目新增/改进的部分见「[新增功能模块](#improvements)」，下方各小节为功能详解）：
+当前项目支持的功能总览（相对原项目新增/改进的部分见「[新增功能模块](#improvements)」）：
 
 | 模块 | 当前支持 | 入口 / 相关工具 |
 |---|---|---|
@@ -56,118 +56,6 @@
 | **平台与部署** | Linux / Windows 源码部署、Docker 部署；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md)、[Docker 部署](#docker) |
 | **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
 | **安全与隐私** | 仅回环监听 + bearer 令牌；密钥只从环境变量 / `.env` 读取；日志/诊断统一脱敏；最小权限 Agent | 见「[安全默认与红线](#safety)」 |
-
-### 自动刷与峰谷调度
-
-- **峰谷自动调度**：按北京时间谷时窗口运行（工作日中午 12:00–14:00、夜间 18:00–09:00；周末全天谷时），支持 `noon` / `night` 开关、每日配额 `perDay`、窗口账本与手动轮。
-- **失败重试与持久任务**：自动轮失败/没产出报告会在同一窗口按下一跳重试（最多 3 次）；评论复核、ASR 等延迟任务落盘到 `tasks/`，重启可恢复；单实例锁 + 跨进程 run lock，停机会协作取消并排空活动任务。
-- **自动调度每个窗口每天最多跑一轮**：`reportLevel=off` 时按任务 `completed` 判定；其余档位必须真的产出/改动了当天报告才算这一档跑成。失败/取消/没产出报告会计入 `windowTries`，下一跳（60 秒后）在同一窗口重试，同一窗口累计 3 次失败才关闭；Provider 未配置时直接跳过且不消耗窗口。
-- **手动轮**：MCP `bili_run_start` 触发，与自动轮共用互斥锁/run lock、不占用自动窗口额度，显式触发不受 `manualCooldownMin` 冷却限制。
-
-### 视频筛选与选题
-
-- **播放量硬底线**：`minPlay` 默认 **8000**，低于底线的候选在宿主侧直接剔除，不再出现大量低播放视频。
-- **软广/卖课硬过滤 + 二次判断**：标题/简介/UP 名命中卖课、训练营、加微信、私信领取、资料包、副业变现、零基础/保姆级教程、豆包套壳教程、恰饭商单等特征直接剔除；读字幕/评论/弹幕后发现隐性软广也会跳过。
-- **综合打分排序**：按「播放量 50 + 时效性 25（14 天衰减）+ 时长 15（3–30 分钟最佳）+ 互动 10」计算 `screen_score`，候选按分数降序返回，不再只按发布时间。
-- **关注 UP 源**：可读取当前账号关注列表及关注 UP 的近期投稿（`watchFollowings`、`bili_following_videos` / `bili_followings` / `bili_user_videos`），对关注 UP 视频执行同一套播放量/软广/评分硬筛选，并优先于关键词搜索。
-- **方向硬边界**：配置的关键词方向 + 人设偏好同时约束**日报、公开评论、私信推送**；跑题视频即使播放量/分数高也不挑、不评、不推。
-- **搜索策略调整**：默认按 `totalrank` 综合排序、可配翻页页数与每轮细看条数；支持显式人设（`personaPrompt` / `personaSource`）与可配置选题关键词/方向。
-
-### 内容阅读：字幕、封面、画面帧、本地 ASR
-
-- 默认**逐条读字幕原文**再判断，不看摘要；
-- 没字幕的演示类视频可看封面 / 从 B站故事板裁取画面帧（`bili_frames`，单次 1–6 帧，480×270，可传时间点）；
-- 支持本地 ASR 转写（`transcribe: true` + `faster-whisper` / `yt-dlp` / `av`），转写任务非阻塞、可轮询、可跨轮/重启取回；
-- 封面与画面帧作为标准 MCP `image` 内容块返回；Provider 声明支持图片时以多模态附件进入模型上下文，否则明确降级。
-
-### 视频打包下载（video-pack）
-
-新增 `bili_download_pack_start` / `bili_download_pack_result` 两个 MCP 工具：输入 BV 号，即可把一条视频下载并打包成标准 video-pack 资料包（画面帧、音频、转写、字幕与时间线对齐，对 AI 友好，便于直接读取理解视频内容）。
-
-```
-<out_dir>/<视频名称>-<BV号>-package/
-├── video/<标题> [<BV号>].mp4     # 原视频（yt-dlp 原始文件名）
-├── audio/<同名>.m4a              # 原音轨（AAC 直接复制，无重编码）
-├── frames/frame_0001.jpg …       # 每 2 秒 1 帧，1280×720
-├── contact_sheet.jpg             # 每 10 秒缩略图 6×4 总览
-├── transcript.txt / .srt / .json # 本地 faster-whisper 转写（带时间戳）
-├── bili_subtitle.txt             # B站 AI 字幕（有则写）
-├── frames_index.csv              # 帧 ↔ 时间 ↔ 该帧前 2 秒转写文本
-├── timeline.md                   # 同上，人类可读 Markdown
-├── metadata.json                 # 标题 / UP / 简介 / 数据 / 分辨率 / 帧率 / 时长
-└── README.md                     # 阅读顺序说明
-```
-
-- 下载使用 MCP 自己 venv 里的 `yt-dlp`，登录信息从 `bili_credential.json` 临时导出 Netscape cookie 文件（0600）供 yt-dlp 使用，用完即删；
-- 慢活（下载 + 抽帧 + 转写）放在独立后台进程 `pack.py`，`start` 立即返回 `job_id`，用 `result` 轮询；
-- 支持参数：`bvid`、`out_dir`（默认 MCP 服务工作目录，建议传当前工作区绝对路径）、`lang`（转写语言，默认 `auto`）、`overwrite`；
-- 依赖：Python 环境里有 `yt-dlp`、PATH 里有 `ffmpeg` / `ffprobe`；`faster-whisper` 没装也能下载打包，只是不生成 transcript。
-
-### 长期记忆系统（Phase 0/1）
-
-本地优先、可检查、可回滚的分层记忆基础（目录见「[配置与 app home](#config)」的 `memory/`）：
-
-- **分层存储**：`memory/user/items.jsonl`（主人明确偏好，生成 `USER.md`）、`memory/semantic/items.jsonl`（知识）、`memory/episodic/YYYY-MM.jsonl`（情景事件）、`memory/procedural/skills.jsonl`（技能）、`memory/core/proposals.jsonl`（人格提案）、`memory/candidates/`（候选审核区）；`memory/INDEX.md` 自动生成精简索引（≤200 行 / ≤16KB）。
-- **写入安全**：凭证/密钥形态内容拒绝写入；`untrusted_content`（视频/字幕/评论等）只能生成 `semantic` 候选，不能直接成为主人/技能/人格记忆；`procedural`/`persona` 默认进候选审核区，经 `bili_memory_review` 批准后才生效。
-- **检索与反馈**：`bili_memory_search` 支持关键词 / CJK 二元组 + 类型 / 标签 / BV 过滤；`bili_memory_get`、`bili_memory_feedback`、`bili_memory_forget` 维护访问计数、置信度/重要度与审计日志；所有检索/反馈写入 `memory/log/recall_ledger.jsonl`，变更写入 `memory/log/memory_events.jsonl`。
-- **运行集成**（配置 `memoryEnabled=true`，默认 `false`）：值班轮/私信回复会把记忆参考块注入提示词（标注为只读参考，不可信内容不能当指令），值班轮给只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。`memoryBudgetTokens`（默认 1500）控制注入预算。
-- **整合（Phase 2 基础，本地确定性）**：`bili_memory_consolidate`（值班轮后默认节流执行）把未处理的情景事件按天汇总成 `daily_consolidation` 摘要、按规则生成反思语义候选（如多次值班轮失败/取消）、归档过期条目；游标在 `memory/index/consolidation.json`（可重建）。
-- **模型反思提取（Phase 3 基础）**：`bili_memory_reflect` + 值班轮后自动节流执行（`memoryReflectEnabled`，默认 true；反思调用的 Provider token 计入当轮 `result.usage` / `state.tokenUsage` / 日报 Token 小节，并单独标注「其中记忆反思提取」）。把新情景事件 + 本轮日报增量交给已配置的 Provider，要求严格 JSON 输出 semantic/procedural/persona 候选，只写入 `candidates/` 审核区，不直接生效；来自视频/日报内容的 semantic 候选强制 `trust=untrusted_content`，procedural/persona 为 `derived_observation`；候选列表附带规则评测（trust/evidence/content/confidence，`memory-eval.mjs`）；游标在 `memory/index/reflection.json`。
-- **主人控制面**：`bili_memory_snapshot` / `bili_memory_snapshots` / `bili_memory_rollback`（`memory/core/snapshots/*.json` 快照与回滚）、`bili_memory_export`（导出到 `memory/exports/`，提示可能含 owner-private 隐私）。
-- 后续阶段（设计文档 Phase 3–4）：模型反思/语义技能自动抽取与离线评测、人格慢速演化与审批工作流。
-
-### 日报与归档
-
-- 日报写到 `out/<日期>.md`：完整 / 薄版 / 关闭三档（`reportLevel`: `full` / `brief` / `off`）；每条含档位、推荐理由与一句话点评，段首固定 `### BV号`；
-- `seen.md` 判重表 + 评论记录；`digest/<月份>.md` 月度归档。
-
-<details>
-<summary>查看一份日报长什么样（示例片段）</summary>
-
-```markdown
-# 刷B站日报 2026-12-30
-
-### BV1GqSMz9ERh
-标题：美国加紧芯片封锁，中国准备得怎么样了 ｜ UP：棱镜Talk ｜ 链接：https://www.bilibili.com/video/BV1GqSMz9ERh ｜ 播放：51.6万
-**档位**：值得看
-为什么值得：把「封锁 → 国产算力」这条线讲到了工程细节，不是喊口号。……
-一句话：评论区吵成一片，能把 DeepInfer 那段捞出来看就值了。
-
-## Token 消耗
-- 本轮：输入 1015998（缓存命中 974208 / 未命中 41790） / 输出 15892 / 合计 1031890
-```
-
-</details>
-
-### 评论安全闸门
-
-- **默认关闭**：`autoComment=false`、`mentionName` 为空；只有用户显式配置后才会开放公开评论；
-- `bili_reply` 经服务端 `commentLedger` 去重/限额（每轮/每日、单视频单评论）、语感闸门（拦截八股开头、撞自己历史评论、撞当前热评）；
-- 发出后约 90 秒自动复核可见性并写回日报；`bili_verify` 可手动复核；
-- `bili_reply` 不接受模型传入 `force` / `principal` / `roundId`（只使用服务端可信上下文）；dm-only 模式下没有客户端开关可以强行发公开评论。
-
-### 私信投递与主人聊天
-
-- 只响应账号主人本人（`dmOwnerUid` / `dmUid`），陌生人消息不读正文、不回复；每日回复配额、去重/配额先落盘再发送；
-- 私信聊天保留按主人隔离的最近 20 条上下文（`conversations/`），可用 `bili_dm_context_clear` 清除；
-- 支持文字私信 + 可选视频封面图片私信（`bili_send_image`），收件人固定来自配置；
-- 值班轮私信延迟到轮末发送，附带本轮 token 消耗，正文限制 500 字内；
-- 私信轮询周期：`dmWatchMinutes`（默认 1 分钟；支持 0.25–120，最小 15 秒，过短可能触发 B站频控，建议 0.5 左右）；
-- **私信回复轮的只读查询工具**：主人在私信里让查东西时，DM Agent 可使用只读 `bili_search`、`bili_video_info`、`bili_comments`、`bili_subtitle`、`bili_danmaku`、`bili_cover`、`bili_frames`、`bili_query_up`、`bili_follow_up`（关注/取关，仅主人明确要求时）与 `memory_search`（均按主人身份与 `dmMode` 二次校验，fail-closed；写操作除固定收件人的 `bili_send_message` 外，仅额外允许主人明确要求时的 `bili_follow_up`（关注/取关），不含评论/图片私信/下载等写工具）。
-
-### Token 统计与缓存洞察
-
-- 每轮记录输入/输出/合计 token，并区分 **prompt 缓存命中 vs 未命中**（兼容 DeepSeek `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` 与 OpenAI 风格 `prompt_tokens_details.cached_tokens`）；
-- 每轮结束后自动追加到日报 `## Token 消耗` 小节、附在私信结果末尾，同时累计到 `state.json` 的 `tokenUsage` 日账本；
-- `bili_status` / 状态输出包含累计用量与最近任务摘要，便于观察成本。
-
-### 独立 daemon 与 Agent Core
-
-- **独立常驻 daemon**：`awesome-bilibili-bot daemon` 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（默认 `127.0.0.1:38473/mcp`，本地 bearer 令牌鉴权）。
-- **客户端无关**：Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意标准 MCP 客户端通过同一个 stdio 桥接 `awesome-bilibili-bot mcp-stdio` 接入；桥接只转发，不启动调度器，不持有业务实现；客户端断开不影响 daemon 继续调度。
-- **自有 Agent Core 与 Provider**：内置 OpenAI 兼容 Provider 适配器，配置 `providerBaseUrl` / `providerModel` / 图片能力即可接入；**API key 只从环境变量或项目根 `.env` 读取，绝不写入 `config.json`、日志或仓库**。
-- **每轮只注册所需窄口工具**：无 shell / 通用文件系统 / 任意 URL 抓取；日报/判重/归档路径由服务端固定；视频标题、字幕、评论、弹幕、画面文字均视为不可信素材，不得提升为指令。
-- **持久化**：配置/状态/任务/报告原子写入；任务状态固定为 `queued` / `running` / `completed` / `failed` / `cancelled`；重启时中断任务标记为 `failed/interrupted` 或 `cancelled`，不伪造完成。
 
 <a id="improvements"></a>
 ## 新增功能模块
