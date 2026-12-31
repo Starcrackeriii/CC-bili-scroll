@@ -69,65 +69,9 @@
 | **源码 node 部署** | 与通用 Agent 同机部署，stdio 桥接接入（与历史版本行为完全一致） |
 
 <a id="docker"></a>
-### Docker 部署（推荐 · 内网 HTTP MCP，供内网其他机器上的 Agent 使用）
+### Docker 部署（推荐 · 内网 HTTP MCP）
 
-源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、52 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
-
-#### 1. 准备宿主机共享文件夹
-
-在宿主机准备一个共享目录（例如 `./data`），挂载到容器 `/data`（容器内的 app home / `BILI_DUTY_HOME`）。镜像默认设置 `BILI_MEMORY_DIR=/data/memory`，把所有记忆 / 档案类 Markdown 收拢到共享目录的 `memory/` 子目录：
-
-```text
-./data/                        # = 容器内 /data（宿主机共享文件夹）
-├── memory/                    # 统一记忆根（BILI_MEMORY_DIR=/data/memory）
-│   ├── persona/               # 确定性规则 / 人设（不自动改写）
-│   │   ├── duty.md            # 值班章程 / 人设与行为约定（可编辑，长期设定）
-│   │   ├── duty.md.new        # 章程新版（改过时另存，供手动合并）
-│   │   └── charter.sha256     # 章程版本账本
-│   ├── evidence/              # 既有运营台账 / 原始证据源
-│   │   ├── seen.md            # 判重表 / 投放记录
-│   │   ├── comments.md        # 评论台账
-│   │   ├── out/YYYY-MM-DD.md  # 每日日报
-│   │   ├── digest/YYYY-MM.md  # 月度归档
-│   │   └── reports/*.md       # 旧版 / 迁移的逐条视频笔记（只读）
-│   ├── conversations/         # 私信上下文记忆（按主人隔离的 JSON）
-│   ├── ledger/                # 运行态账本：state.json / verify-state.json / dm-deliveries.jsonl
-│   ├── tasks/                 # 持久化任务记录（<task-id>.json）
-│   ├── INDEX.md               # 自动生成的精简记忆索引；user/USER.md 为主人可读摘要
-│   └── core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-│                              # 分层学习记忆预留目录（见记忆系统设计文档）
-├── bili_credential.json       # B 站登录凭证（宿主机已有可直接放进来；没有则扫码登录后写回）
-├── config.json                # 普通设置（不含明文密钥）
-├── secrets/local-token        # 本地 MCP bearer 令牌
-├── state/                     # 仅运行期进程锁（service.lock）
-├── tmp/                       # 临时产物
-└── .hf-cache/                 # 本地转写模型缓存
-```
-
-- 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进共享目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
-- 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
-- 配置 `config.json`、统一记忆根 `memory/`（含 `conversations/`、`ledger/`、`tasks/`）、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在共享目录里，容器重建不丢。
-
-| 记忆 / 档案文件（`memory/` 下） | 内容 |
-|---|---|
-| `memory/persona/duty.md` | 值班章程 / 人设与行为约定（长期设定，可直接编辑；首次启动从镜像模板铺过来） |
-| `memory/evidence/seen.md` | 看过视频的判重表 / 投放记录 |
-| `memory/evidence/comments.md` | 评论台账 |
-| `memory/evidence/out/YYYY-MM-DD.md` | 每日日报 |
-| `memory/evidence/digest/YYYY-MM.md` | 月度归档 |
-| `memory/evidence/reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
-| `memory/conversations/<owner-hash>.json` | 私信上下文记忆（最近 20 条，可清除） |
-| `memory/ledger/state.json` | 运行态账本（配额 / tokenUsage / commentLedger / automation / dm 等） |
-| `memory/ledger/verify-state.json`、`memory/ledger/dm-deliveries.jsonl` | 评论复核账本 / 私信投递账本（按需生成） |
-| `memory/tasks/<task-id>.json` | 持久化任务记录与状态 |
-
-**统一记忆结构（源码与 Docker 相同）**：所有与记忆 / 档案相关的数据都在 `<appHome>/memory/` 下——确定性人设/规章放 `memory/persona/`，既有运营台账/证据源放 `memory/evidence/`，私信上下文记忆放 `memory/conversations/`，运行态账本放 `memory/ledger/`，持久任务放 `memory/tasks/`，并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录为记忆系统开发做铺垫。它们不会进镜像、不会进 git，容器重建/升级也不丢。自定义 memory / 人设 markdown 也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
-
-> 源码 node 部署同样默认使用 `<appHome>/memory/`；启动时会自动把旧布局（app home 根目录里的 `duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`、`conversations/`、`tasks/`、`state/state.json`、`verify-state.json`、`dm-deliveries.jsonl`）迁移到 `memory/` 对应子目录（目标已存在时不覆盖、不删除）。也可用 `BILI_MEMORY_DIR` 覆盖记忆根（必须在 app home 内）。
-
-**权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
-
-#### 2. 构建并启动
+与源码部署使用同一套代码与功能。在宿主机准备共享目录（如 `./data`）挂载到容器 `/data`，用于保存登录凭证、`config.json`、`memory/` 记忆与任务数据，容器重建不丢。
 
 ```bash
 docker build -t awesome-bilibili-bot .
@@ -142,19 +86,21 @@ docker run -d --name awesome-bilibili-bot \
   awesome-bilibili-bot
 ```
 
-或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
+或把 Provider 配置写进仓库根 `.env`，执行：
 
 ```bash
 docker compose up -d --build
 ```
 
-镜像内置：Node ≥ 22、Python 虚拟环境（`vendor/bilibili-mcp/requirements.txt` + `faster-whisper` + `yt-dlp` + `av<17`）、`ffmpeg`；默认环境变量 `BILI_DUTY_HOME=/data`、`BILI_DAEMON_HOST=0.0.0.0`、`BILI_DAEMON_PORT=38473`、`BILI_DAEMON_ALLOW_REMOTE=1`（非回环绑定开关）。
+- **登录凭证**：已有 `bili_credential.json` 直接放进 `./data`；没有则启动后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证自动写回共享目录。
+- **人设与记忆**：直接编辑 `./data/memory/persona/duty.md`；`config.json`、`memory/`、令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都在共享目录中，容器升级不丢。
+- **权限**：容器默认以 uid 1000 运行；宿主机目录属主不同时加 `--user "$(id -u):$(id -g)"`，或执行 `chown -R 1000:1000 ./data`。
 
-#### 3. 在内网其他机器上注册 HTTP MCP
+#### 在内网其他机器上注册 HTTP MCP
 
-本机 HTTP MCP 端点：`http://<docker 宿主机 IP>:38473/mcp`，请求必须带 `Authorization: Bearer <token>`。供内网其他机器上的 Agent 连接时需要该 token，位于宿主机共享目录 `<共享目录>/secrets/local-token`（首次启动 daemon 时生成，权限 0600；也可以在容器内 `cat /data/secrets/local-token` 查看）。
+端点：`http://<docker 宿主机 IP>:38473/mcp`，请求须带 `Authorization: Bearer <token>`。令牌位于共享目录 `secrets/local-token`（首次启动生成）。
 
-支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
+Claude Code 示例：
 
 ```bash
 claude mcp add --transport http awesome-bilibili-bot \
@@ -176,13 +122,13 @@ claude mcp add --transport http awesome-bilibili-bot \
 }
 ```
 
-仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
+仍只支持 stdio 的客户端可在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`。
 
-#### 4. 安全提示
+#### 安全提示
 
-- HTTP MCP 用 bearer 令牌鉴权，但默认是明文 HTTP：只建议在可信内网使用；需要跨网段/公网时请放在 TLS 反向代理之后（反代需透传 `Authorization` 头）；
-- 不要把 `38473` 端口直接暴露到公网；令牌泄露后在共享目录删除 `secrets/local-token` 并重启容器即可轮换；
-- 镜像不包含任何凭证或 Provider key（`.dockerignore` 已排除运行数据、`.env` 与本地共享目录）。
+- 默认明文 HTTP，仅建议在可信内网使用；跨网段 / 公网请置于 TLS 反向代理之后（反代需透传 `Authorization` 头），不要把 `38473` 直接暴露到公网。
+- 令牌泄露后删除共享目录的 `secrets/local-token` 并重启容器即可轮换。
+- 镜像不包含任何凭证或 Provider key。
 
 <a id="install-source-mode"></a>
 ### 源码 node 部署（同机 Agent + stdio 桥接）
