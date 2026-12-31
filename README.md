@@ -6,7 +6,7 @@
 
 <p>独立 MCP 服务 + 常驻 daemon · 不依赖 DSH 生态 · 可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent · Linux / Windows 通用</p>
 
-<p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent，并带来多项改进与功能增强。</p>
+<p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），在其基础上做了<strong>通用适配、多项改进与功能增强</strong>。</p>
 
 <p>
   <a href="https://github.com/Starcrackeriii/awesome-bilibili-bot/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
