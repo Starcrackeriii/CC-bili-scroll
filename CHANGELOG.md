@@ -1,5 +1,7 @@
 ## 未发布
 
+**修复记忆反思提取的 token 统计**：自动/手动值班轮的记忆反思（Provider 调用）放到 `finalizeTask` 之前执行，其 usage 合并进本轮 `result.usage`，因此任务记录、`state.tokenUsage` 日账本、日报 `## Token 消耗` 均包含反思 token（日报新增「其中记忆反思提取」明细行）；反思游标额外累计 `usage_totals`。
+
 **记忆系统 Phase 3 基础：模型反思提取 + 候选规则评测**：
 
 - 新增 `lib/memory-reflector.mjs`：把未处理情景事件 + 本轮日报增量交给 Provider，严格 JSON 输出 semantic/procedural/persona 候选，只写入 `memory/candidates/`；视频内容派生 semantic 强制 `untrusted_content`；游标 `memory/index/reflection.json` + 冷却；输入/输出预算与反注入提示。

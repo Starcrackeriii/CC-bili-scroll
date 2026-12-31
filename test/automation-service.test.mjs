@@ -1643,6 +1643,49 @@ test('duty rounds append token usage to the report and track daily totals', asyn
   })
 })
 
+test('memory reflection provider tokens are merged into duty round usage/state/report/task', async () => {
+  const dutyUsage = { inputTokens: 100, outputTokens: 20, totalTokens: 120 }
+  const memoryUsage = { inputTokens: 30, outputTokens: 5, totalTokens: 35 }
+  const events = []
+  const memoryStore = {
+    recordEvent(evt) { events.push(evt); return { ok: true, item: { id: 'mem_event_1', ...evt } } },
+  }
+  const memoryConsolidator = { consolidate() { return { ok: true, skipped: false } } }
+  const memoryReflector = {
+    calls: 0,
+    async reflect() { this.calls++; return { ok: true, candidates: 1, usage: memoryUsage } },
+  }
+  await withWorld({
+    now: MONDAY_NOON,
+    cfg: { memoryEnabled: true, memoryReflectEnabled: true },
+    serviceOptions: { memoryStore, memoryConsolidator, memoryReflector },
+    dutyImpl: async (input, world) => {
+      world.stateStore.appendReport({ day: world.time.day(), text: '### BV1aaaaaaaaa\n值得看' })
+      return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId, usage: dutyUsage }
+    },
+  }, async (world) => {
+    const out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    await world.service.waitForIdle()
+    assert.equal(memoryReflector.calls, 1)
+    assert.equal(events.length, 1)
+    assert.equal(events[0].kind, 'duty_round')
+
+    const day = world.time.day()
+    const report = world.stateStore.readReport({ day })
+    assert.match(report, /本轮：输入 130 \/ 输出 25 \/ 合计 155/)
+    assert.match(report, /其中记忆反思提取：输入 30 \/ 输出 5 \/ 合计 35/)
+    const state = world.stateStore.readState()
+    assert.equal(state.tokenUsage.inputTokens, 130)
+    assert.equal(state.tokenUsage.outputTokens, 25)
+    assert.equal(state.tokenUsage.totalTokens, 155)
+    const completedTask = world.taskList().find((t) => t.trigger === 'auto')
+    assert.equal(completedTask.result.usage.inputTokens, 130)
+    assert.equal(completedTask.result.usage.outputTokens, 25)
+    assert.equal(completedTask.result.usage.totalTokens, 155)
+  })
+})
+
 test('duty rounds accumulate prompt cache hit/miss tokens in state and report', async () => {
   const usage = {
     inputTokens: 100,

@@ -118,7 +118,7 @@
 - **检索与反馈**：`bili_memory_search` 支持关键词 / CJK 二元组 + 类型 / 标签 / BV 过滤；`bili_memory_get`、`bili_memory_feedback`、`bili_memory_forget` 维护访问计数、置信度/重要度与审计日志；所有检索/反馈写入 `memory/log/recall_ledger.jsonl`，变更写入 `memory/log/memory_events.jsonl`。
 - **运行集成**（配置 `memoryEnabled=true`，默认 `false`）：值班轮/私信回复会把记忆参考块注入提示词（标注为只读参考，不可信内容不能当指令），值班轮给只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。`memoryBudgetTokens`（默认 1500）控制注入预算。
 - **整合（Phase 2 基础，本地确定性）**：`bili_memory_consolidate`（值班轮后默认节流执行）把未处理的情景事件按天汇总成 `daily_consolidation` 摘要、按规则生成反思语义候选（如多次值班轮失败/取消）、归档过期条目；游标在 `memory/index/consolidation.json`（可重建）。
-- **模型反思提取（Phase 3 基础）**：`bili_memory_reflect` + 值班轮后自动节流执行（`memoryReflectEnabled`，默认 true）。把新情景事件 + 本轮日报增量交给已配置的 Provider，要求严格 JSON 输出 semantic/procedural/persona 候选，只写入 `candidates/` 审核区，不直接生效；来自视频/日报内容的 semantic 候选强制 `trust=untrusted_content`，procedural/persona 为 `derived_observation`；候选列表附带规则评测（trust/evidence/content/confidence，`memory-eval.mjs`）；游标在 `memory/index/reflection.json`。
+- **模型反思提取（Phase 3 基础）**：`bili_memory_reflect` + 值班轮后自动节流执行（`memoryReflectEnabled`，默认 true；反思调用的 Provider token 计入当轮 `result.usage` / `state.tokenUsage` / 日报 Token 小节，并单独标注「其中记忆反思提取」）。把新情景事件 + 本轮日报增量交给已配置的 Provider，要求严格 JSON 输出 semantic/procedural/persona 候选，只写入 `candidates/` 审核区，不直接生效；来自视频/日报内容的 semantic 候选强制 `trust=untrusted_content`，procedural/persona 为 `derived_observation`；候选列表附带规则评测（trust/evidence/content/confidence，`memory-eval.mjs`）；游标在 `memory/index/reflection.json`。
 - **主人控制面**：`bili_memory_snapshot` / `bili_memory_snapshots` / `bili_memory_rollback`（`memory/core/snapshots/*.json` 快照与回滚）、`bili_memory_export`（导出到 `memory/exports/`，提示可能含 owner-private 隐私）。
 - 后续阶段（设计文档 Phase 3–4）：模型反思/语义技能自动抽取与离线评测、人格慢速演化与审批工作流。
 
