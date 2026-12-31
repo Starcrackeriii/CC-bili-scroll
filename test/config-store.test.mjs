@@ -66,6 +66,7 @@ const EXPECTED_DEFAULTS = {
   agentMaxToolCalls: 80,
   memoryEnabled: false,
   memoryBudgetTokens: 1500,
+  memoryReflectEnabled: true,
 }
 
 test('DEFAULT_CONFIG 包含全部用户选项和独立版新增字段', () => {

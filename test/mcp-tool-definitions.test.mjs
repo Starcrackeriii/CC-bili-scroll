@@ -40,6 +40,7 @@ const ALL_TOOL_NAMES = [
   'bili_memory_snapshots',
   'bili_memory_rollback',
   'bili_memory_export',
+  'bili_memory_reflect',
   'bili_tool_router',
 ]
 
@@ -283,6 +284,7 @@ function validArgs(f) {
     bili_memory_snapshots: {},
     bili_memory_rollback: { snapshot: f.snapshotName },
     bili_memory_export: {},
+    bili_memory_reflect: { dry_run: true },
     bili_tool_router: { action: 'list_groups' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
@@ -411,6 +413,7 @@ test('missing services return structured service_unavailable errors instead of t
     bili_memory_snapshots: {},
     bili_memory_rollback: { snapshot: 'test.json' },
     bili_memory_export: {},
+    bili_memory_reflect: {},
     bili_tool_router: {},
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
@@ -1930,7 +1933,7 @@ test('bili_tool_router: groups cover every registered tool exactly once', async 
   const expected = f.defs.map((d) => d.name).filter((n) => n !== 'bili_tool_router').sort()
   assert.deepEqual([...names].sort(), expected)
   const memory = groups.find((g) => g.group === 'memory')
-  assert.equal(memory.count, 14)
+  assert.equal(memory.count, 15)
   assert.ok(memory.tools.includes('bili_memory_search'))
 })
 
@@ -1939,7 +1942,7 @@ test('bili_tool_router: list_tools / describe return grouped catalog and schema'
   const listed = await f.call('bili_tool_router', { action: 'list_tools', group: 'memory' })
   assert.equal(listed.isError, false)
   assert.equal(listed.structuredContent.group, 'memory')
-  assert.equal(listed.structuredContent.count, 14)
+  assert.equal(listed.structuredContent.count, 15)
   assert.ok(listed.structuredContent.tools.every((x) => x.group === 'memory' && x.name.startsWith('bili_memory_')))
 
   const described = await f.call('bili_tool_router', { action: 'describe', tool: 'bili_memory_search' })
@@ -1998,5 +2001,5 @@ test('bili_tool_router: exposure filter supports routerOnly and exposedGroups', 
   assert.ok(names.includes('bili_search'))
   assert.equal(names.includes('bili_status'), false)
   assert.equal(names.includes('bili_reply'), false)
-  assert.equal(names.filter((n) => n.startsWith('bili_memory_')).length, 14)
+  assert.equal(names.filter((n) => n.startsWith('bili_memory_')).length, 15)
 })

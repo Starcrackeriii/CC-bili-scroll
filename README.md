@@ -50,14 +50,14 @@
 | **内容阅读** | B站字幕、热门评论、弹幕、封面、故事板画面帧（单次 1–6 帧，480×270）、多模态图片附件 | `bili_subtitle`、`bili_comments`、`bili_danmaku`、`bili_cover`、`bili_frames` |
 | **本地音频转写（ASR）** | faster-whisper 本地转写，非阻塞任务、可轮询、可跨轮/重启取回 | `bili_transcribe_start`、`bili_transcribe_result`（`transcribe=true`） |
 | **视频打包下载（video-pack）** | 原视频 + 原音轨 + 每 2 秒画面帧 + contact sheet + 本地转写 + B站字幕 + 时间线 / 元数据 / README | `bili_download_pack_start`、`bili_download_pack_result` |
-| **长期记忆系统** | 本地优先 JSONL + Markdown 索引：主人偏好/语义知识/情景事件/技能候选/人格提案；密钥拒绝、untrusted 只入候选、检索账本、遗忘与审核；本地确定性整合（日摘要+反思候选+过期归档）；快照/回滚/导出；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件 | `bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`、`bili_memory_consolidate`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export` |
+| **长期记忆系统** | 本地优先 JSONL + Markdown 索引：主人偏好/语义知识/情景事件/技能候选/人格提案；密钥拒绝、untrusted 只入候选、检索账本、遗忘与审核；本地确定性整合（日摘要+反思候选+过期归档）+ 模型反思提取候选（Provider，严格 JSON，仅入候选区）+ 候选规则评测；快照/回滚/导出；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件 | `bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`、`bili_memory_consolidate`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export` |
 | **自动刷与峰谷调度** | 工作日中午 / 夜间谷时 + 周末全天；每日配额；失败重试；持久任务；手动轮 | `peakValley`、`noon`、`night`、`perDay`、`bili_run_start` |
 | **日报与归档** | `out/<日期>.md` 日报（full / brief / off）、`seen.md` 判重表、`digest/<月份>.md` 月归档 | `bili_report_get`、`bili_watched_list` |
 | **评论与安全闸门** | 默认关闭；每轮/每日额度、幂等去重、语感闸门、发出后约 90 秒复核 | `bili_reply`、`bili_verify` |
 | **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信 | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
 | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
-| **MCP 服务** | 49 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon`、`bili_tool_router` |
+| **MCP 服务** | 50 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon`、`bili_tool_router` |
 | **通用 Agent 客户端** | Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
 | **平台与部署** | Linux / Windows 源码部署、Docker 部署；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md)、[Docker 部署](#docker) |
 | **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
@@ -118,6 +118,7 @@
 - **检索与反馈**：`bili_memory_search` 支持关键词 / CJK 二元组 + 类型 / 标签 / BV 过滤；`bili_memory_get`、`bili_memory_feedback`、`bili_memory_forget` 维护访问计数、置信度/重要度与审计日志；所有检索/反馈写入 `memory/log/recall_ledger.jsonl`，变更写入 `memory/log/memory_events.jsonl`。
 - **运行集成**（配置 `memoryEnabled=true`，默认 `false`）：值班轮/私信回复会把记忆参考块注入提示词（标注为只读参考，不可信内容不能当指令），值班轮给只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。`memoryBudgetTokens`（默认 1500）控制注入预算。
 - **整合（Phase 2 基础，本地确定性）**：`bili_memory_consolidate`（值班轮后默认节流执行）把未处理的情景事件按天汇总成 `daily_consolidation` 摘要、按规则生成反思语义候选（如多次值班轮失败/取消）、归档过期条目；游标在 `memory/index/consolidation.json`（可重建）。
+- **模型反思提取（Phase 3 基础）**：`bili_memory_reflect` + 值班轮后自动节流执行（`memoryReflectEnabled`，默认 true）。把新情景事件 + 本轮日报增量交给已配置的 Provider，要求严格 JSON 输出 semantic/procedural/persona 候选，只写入 `candidates/` 审核区，不直接生效；来自视频/日报内容的 semantic 候选强制 `trust=untrusted_content`，procedural/persona 为 `derived_observation`；候选列表附带规则评测（trust/evidence/content/confidence，`memory-eval.mjs`）；游标在 `memory/index/reflection.json`。
 - **主人控制面**：`bili_memory_snapshot` / `bili_memory_snapshots` / `bili_memory_rollback`（`memory/core/snapshots/*.json` 快照与回滚）、`bili_memory_export`（导出到 `memory/exports/`，提示可能含 owner-private 隐私）。
 - 后续阶段（设计文档 Phase 3–4）：模型反思/语义技能自动抽取与离线评测、人格慢速演化与审批工作流。
 
@@ -179,7 +180,7 @@
 
 | 类型 | 模块 | 相对原项目的新增 / 改进内容 | 入口 / 工具 |
 |---|---|---|---|
-| **新增** | **长期记忆系统（Phase 0–2 基础）** | 统一 `memory/` 下的本地优先分层记忆：user/semantic/episodic/procedural/persona + candidates 审核区 + `INDEX.md`/`USER.md` + 审计/召回账本；凭证拒绝写入、untrusted 内容只能进 semantic 候选、技能/人格默认候选审核；本地确定性整合（日摘要/反思候选/过期归档）、快照/回滚/导出；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件；14 个 `bili_memory_*` MCP 工具 | `bili_memory_*`、`memoryEnabled`、`memoryBudgetTokens` |
+| **新增** | **长期记忆系统（Phase 0–3 基础）** | 统一 `memory/` 下的本地优先分层记忆：user/semantic/episodic/procedural/persona + candidates 审核区 + `INDEX.md`/`USER.md` + 审计/召回账本；凭证拒绝写入、untrusted 内容只能进 semantic 候选、技能/人格默认候选审核；本地确定性整合（日摘要/反思候选/过期归档）、模型反思提取候选（Provider，严格 JSON，仅候选区）与规则评测、快照/回滚/导出；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件；15 个 `bili_memory_*` MCP 工具 | `bili_memory_*`、`memoryEnabled`、`memoryBudgetTokens` |
 | **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README；画面、音频、文本按时间轴对齐，结构化程度高，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
 | **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
@@ -196,7 +197,7 @@
 <a id="tools"></a>
 ## MCP 工具一览
 
-当前 49 个工具（完整 schema 以客户端 `tools/list` 为准；全部工具保持独立注册，并额外提供一个**工具路由** `bili_tool_router` 做分组发现与统一调用编排）：
+当前 50 个工具（完整 schema 以客户端 `tools/list` 为准；全部工具保持独立注册，并额外提供一个**工具路由** `bili_tool_router` 做分组发现与统一调用编排）：
 
 - **工具路由**：`bili_tool_router` — `action: list_groups | list_tools | describe | call`。按分组（`account` / `content` / `media` / `actions` / `tasks` / `history` / `memory` / `system`）列出工具、查看单个工具 schema，或通过 `tool + args` 统一调用组内工具（目标工具自身的参数校验/权限/返回格式完全不变；禁止递归调用 router）。默认仍暴露全部工具；如需真正减少 `tools/list` 暴露，可设置环境变量 `BILI_MCP_ROUTER_ONLY=1`（只暴露 router，其余工具经 router 调用）或 `BILI_MCP_EXPOSED_GROUPS=memory,content`（只暴露指定分组 + router）。
 - **账号/登录**：`bili_whoami`、`bili_login_start`、`bili_login_poll`
@@ -204,7 +205,7 @@
   `bili_cover`、`bili_frames`、`bili_fav_folders`
 - **本地转写**：`bili_transcribe_start`、`bili_transcribe_result`（需 `transcribe=true` 且安装 ASR 依赖）
 - **视频打包下载**：`bili_download_pack_start`、`bili_download_pack_result`（标准 video-pack，见上文）
-- **长期记忆**：`bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`、`bili_memory_consolidate`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export`
+- **长期记忆**：`bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`、`bili_memory_consolidate`、`bili_memory_reflect`、`bili_memory_snapshot`、`bili_memory_snapshots`、`bili_memory_rollback`、`bili_memory_export`
 - **受闸门写操作**：`bili_reply`、`bili_send_message`、`bili_send_image`（视频封面图片私信，收件人固定）、`bili_fav_today`
 - **整轮任务**：`bili_run_start`、`bili_task_status`、`bili_task_cancel`
 - **历史/报告**：`bili_report_get`、`bili_watched_list`、`bili_dm_context_clear`
@@ -228,7 +229,7 @@
 <a id="docker"></a>
 ### Docker 部署（推荐 · 内网 HTTP MCP，供内网其他机器上的 Agent 使用）
 
-源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、49 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
+源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、50 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
 
 #### 1. 准备宿主机共享文件夹
 
@@ -752,7 +753,7 @@ daemon 运行后调用 MCP 工具：
 - 人设：`personaPrompt`（直接文本）、`personaSource`（显式指定的单个文件或目录；目录只读其中的 `AGENTS.md`，截断后注入；不会暴露成模型文件工具）
 - 互动/投递：`autoComment`（默认 `false`）、`mentionName`（默认空）、`commentPerRound`、`commentLength`、`replyToComments`（默认 `false`）、`replyPerRound`、`dmMode`（`off` / `only` / `both`，默认 `only`）、`dmUid`、`dmOwnerUid`、`dmWatch`、`dmWatchMinutes`、`dmReplyPerDay`、`favFolderId`
 - 转写：`transcribe`（默认 `false`）、`asrModel`
-- 记忆系统：`memoryEnabled`（默认 `false`，开启值班/私信记忆注入与情景事件捕获）、`memoryBudgetTokens`（记忆注入预算，默认 1500，范围 200–8000）
+- 记忆系统：`memoryEnabled`（默认 `false`，开启值班/私信记忆注入与情景事件捕获）、`memoryBudgetTokens`（记忆注入预算，默认 1500，范围 200–8000）、`memoryReflectEnabled`（默认 `true`，开启模型反思提取候选；Provider 未配置时自动跳过）
 - 运行时/Provider：`pythonPath`、`providerBaseUrl`、`providerModel`、`providerSupportsImages`（模型支持图片输入时设为 `true`，封面/画面帧会附给值班模型，例如 `deepseek-flash`）、`allowInsecureLocalProvider`
 
 读取/更新配置请用 MCP `bili_config_get` / `bili_config_update`（只接受默认配置里的文档化字段；

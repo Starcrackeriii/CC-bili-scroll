@@ -38,6 +38,7 @@ import { createBilibiliCore } from '../lib/bilibili-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
 import { createMemoryStore } from '../lib/memory-store.mjs'
 import { createMemoryConsolidator } from '../lib/memory-consolidator.mjs'
+import { createMemoryReflector } from '../lib/memory-reflector.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 import { createConversationStore } from '../lib/conversation-store.mjs'
 import { createHistoryService } from '../lib/history-service.mjs'
@@ -1135,6 +1136,12 @@ export async function startDaemon(options = {}) {
       env,
       fetchImpl: opts.fetchImpl,
     })
+    const memoryReflector = opts.memoryReflector ?? createMemoryReflector({
+      memoryStore,
+      provider,
+      configStore,
+      clock,
+    })
     const timeoutMinutes = Math.max(1, Math.min(120, Math.trunc(Number(initialConfig.runTimeoutMinutes) || 20)))
     const agentLimits = {
       timeoutMs: timeoutMinutes * 60_000,
@@ -1226,6 +1233,7 @@ export async function startDaemon(options = {}) {
         lock: automationLock,
         memoryStore,
         memoryConsolidator,
+        memoryReflector,
       }
       automationService = typeof opts.automationServiceFactory === 'function'
         ? await opts.automationServiceFactory(automationDeps)
@@ -1323,6 +1331,7 @@ export async function startDaemon(options = {}) {
       updater,
       appHome: home,
       memoryDir,
+      provider,
       cancelTask,
       agentCore: realAgentCore,
       startManualDuty,
@@ -1440,6 +1449,7 @@ export async function startDaemon(options = {}) {
       stateStore: { value: stateStore, enumerable: false },
       memoryStore: { value: memoryStore, enumerable: false },
       memoryConsolidator: { value: memoryConsolidator, enumerable: false },
+      memoryReflector: { value: memoryReflector, enumerable: false },
       taskStore: { value: taskStore, enumerable: false },
       conversationStore: { value: conversationStore, enumerable: false },
       historyService: { value: historyService, enumerable: false },

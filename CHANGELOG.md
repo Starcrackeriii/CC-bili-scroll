@@ -1,5 +1,11 @@
 ## 未发布
 
+**记忆系统 Phase 3 基础：模型反思提取 + 候选规则评测**：
+
+- 新增 `lib/memory-reflector.mjs`：把未处理情景事件 + 本轮日报增量交给 Provider，严格 JSON 输出 semantic/procedural/persona 候选，只写入 `memory/candidates/`；视频内容派生 semantic 强制 `untrusted_content`；游标 `memory/index/reflection.json` + 冷却；输入/输出预算与反注入提示。
+- 新增 `lib/memory-eval.mjs`：候选规则评测（trust / evidence / content_safe / confidence），`bili_memory_candidates` 与 review 结果附带 `evaluation`。
+- 新增 MCP 工具 `bili_memory_reflect`（工具总数 49 → 50）；`memoryReflectEnabled`（默认 true）；值班轮后自动节流反思提取；值班/私信记忆注入纳入已批准 persona 增量。
+
 **新增 MCP 工具路由 `bili_tool_router`（工具分组 / 调用编排）**：保留全部原有工具独立注册与行为不变，额外提供按 `account/content/media/actions/tasks/history/memory/system` 分组的 `list_groups` / `list_tools` / `describe` / `call` 统一入口；`call` 直接复用目标工具 handler（参数校验、权限与返回格式完全一致），禁止递归调用 router。工具总数 48 → 49。
 - 工具暴露过滤（可选，默认关闭）：环境变量 `BILI_MCP_ROUTER_ONLY=1` 只向 `tools/list` 暴露 `bili_tool_router`；`BILI_MCP_EXPOSED_GROUPS=memory,content` 只暴露指定分组 + router（router 内部 registry 仍可调用被隐藏工具）。
 
