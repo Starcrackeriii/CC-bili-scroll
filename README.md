@@ -2,7 +2,7 @@
 
 <h1>awesome-bilibili-bot</h1>
 
-<p><strong>你的专属刷 B 站机器人：每天替你刷一轮 B 站，读字幕挑出值得看的视频，写一份说人话的日报，按需评论 / 私信你；还支持 UP 查询/关注、视频打包下载与本地分层记忆。</strong></p>
+<p><strong>你的专属刷 B 站机器人：读字幕精选视频 · 写日报 · 评论/私信 · UP 查询关注 · 视频打包下载 · 本地分层记忆。</strong></p>
 
 <p>独立 MCP 服务 + 常驻 daemon · 不依赖 DSH 生态 · 可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等任意 Agent · Linux / Windows 通用</p>
 
