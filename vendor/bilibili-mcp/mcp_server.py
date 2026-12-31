@@ -1167,6 +1167,44 @@ async def bili_search_user(keyword: str, num: int = 10) -> str:
         return json.dumps({"ok": False, "error": f"搜索用户失败：{e}"[:200]}, ensure_ascii=False)
 
 
+# ========== Tool 17c: 关注 / 取关 UP 主 ==========
+
+@tool()
+async def bili_follow_user(uid: int, action: str = "follow") -> str:
+    """
+    关注或取关一个 B站用户（UP 主）。
+
+    Args:
+        uid: 目标用户 UID
+        action: follow=关注，unfollow=取关
+
+    Returns:
+        JSON：{"ok": true, "uid": UID, "action": "follow|unfollow"}
+    """
+    try:
+        target = int(uid)
+    except Exception:
+        target = 0
+    if target <= 0:
+        return json.dumps({"ok": False, "error": "uid 必须是正整数"}, ensure_ascii=False)
+    act = str(action or "follow").strip().lower()
+    if act not in ("follow", "unfollow"):
+        return json.dumps({"ok": False, "error": "action 只能是 follow 或 unfollow"}, ensure_ascii=False)
+    try:
+        cred = get_cred()
+        u = user.User(uid=target, credential=cred)
+        relation = user.RelationType.SUBSCRIBE if act == "follow" else user.RelationType.UNSUBSCRIBE
+        result = await u.modify_relation(relation)
+        return json.dumps({
+            "ok": True,
+            "uid": target,
+            "action": act,
+            "result": result if isinstance(result, dict) else {},
+        }, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"ok": False, "error": f"关注操作失败：{e}"[:200]}, ensure_ascii=False)
+
+
 # ========== Tool 17b: 当前账号的关注列表 ==========
 
 @tool()

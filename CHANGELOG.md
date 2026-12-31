@@ -1,5 +1,7 @@
 ## 未发布
 
+**新增 UP 主关注/取关 `bili_follow_up`**：支持 `uid` 或自然语言 `query`（与 `bili_query_up` 相同解析规则），可选 `unfollow=true` 取关；底层 Python 新增 `bili_follow_user`（`RelationType.SUBSCRIBE/UNSUBSCRIBE`）并加入白名单；注册为对外 MCP 工具并加入路由 `user` 分组（工具总数 51 → 52）。写操作不注册进自动值班/私信 Agent。
+
 **新增 UP 主查询与候选视频**：新增 `lib/up-query.mjs` 与 MCP 工具 `bili_query_up`（支持 `uid` 或自然语言 `query`；`bili_search_user`/`bili_user_info`/`bili_user_videos` 核心工具加入白名单）。默认返回综合播放量（log 归一化，65%）与时效性（180 天半衰期，35%）排序的前几个候选视频，带 `candidate_score` / `score_parts` / 备选 UP 列表；值班轮与私信只读工具同步加入 `bili_query_up`，路由新增 `user` 分组。工具总数 50 → 51。
 
 **私信轮询周期支持缩短到 15 秒**：`dmWatchMinutes` 下限从 1 分钟放宽到 0.25 分钟（15 秒），支持小数（如 0.5 = 30 秒）；定时器/冷却/配置钳制与测试同步更新（默认仍 1 分钟，过短可能触发 B站频控）。

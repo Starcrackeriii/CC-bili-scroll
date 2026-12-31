@@ -1,7 +1,7 @@
 // node --test test/up-query.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeUpQuery, queryUp } from '../lib/up-query.mjs'
+import { normalizeUpQuery, queryUp, followUp } from '../lib/up-query.mjs'
 
 function fakeCore({ users = [], info = {}, videosByOrder = {} } = {}) {
   const calls = []
@@ -27,6 +27,8 @@ test('normalizeUpQuery strips natural language wrappers', () => {
   assert.equal(normalizeUpQuery('查一下UP主何同学最近视频'), '何同学')
   assert.equal(normalizeUpQuery('帮我搜一下 何同学 的投稿'), '何同学')
   assert.equal(normalizeUpQuery('UP主：老师好我叫何同学'), '老师好我叫何同学')
+  assert.equal(normalizeUpQuery('关注一下 UP主何同学'), '何同学')
+  assert.equal(normalizeUpQuery('取关 UP主 何同学 的视频'), '何同学')
   assert.equal(normalizeUpQuery('何同学'), '何同学')
   assert.equal(normalizeUpQuery('   '), '')
 })
@@ -101,4 +103,47 @@ test('queryUp fails clearly for missing target / no matched user / core errors',
   const broken = { async call() { throw new Error('network down') } }
   const err = await queryUp({ bilibiliCore: broken, query: '测试' })
   assert.equal(err.ok, false)
+})
+
+
+test('followUp resolves uid/query and calls bili_follow_user with follow/unfollow', async () => {
+  const calls = []
+  const core = {
+    async call(name, args) {
+      calls.push({ name, args })
+      if (name === 'bili_search_user') {
+        return { ok: true, users: [{ uid: 163637592, name: '老师好我叫何同学', fans: 13000000, videos: 102, level: 6 }] }
+      }
+      if (name === 'bili_user_info') return { ok: true, uid: args.uid, name: '老师好我叫何同学', fans: 13000000 }
+      if (name === 'bili_follow_user') return { ok: true, uid: args.uid, action: args.action }
+      return { ok: true }
+    },
+  }
+  const byUid = await followUp({ bilibiliCore: core, uid: 163637592 })
+  assert.equal(byUid.ok, true)
+  assert.equal(byUid.action, 'follow')
+  assert.equal(byUid.resolved_by, 'uid')
+  assert.deepEqual(calls.find((c) => c.name === 'bili_follow_user').args, { uid: 163637592, action: 'follow' })
+  assert.equal(calls.some((c) => c.name === 'bili_search_user'), false)
+
+  calls.length = 0
+  const byQuery = await followUp({ bilibiliCore: core, query: '关注一下 UP主何同学', unfollow: true })
+  assert.equal(byQuery.ok, true)
+  assert.equal(byQuery.action, 'unfollow')
+  assert.equal(byQuery.resolved_by, 'query')
+  assert.equal(byQuery.up.uid, 163637592)
+  assert.equal(byQuery.up.name, '老师好我叫何同学')
+  assert.equal(byQuery.query, '何同学')
+  assert.deepEqual(calls.find((c) => c.name === 'bili_follow_user').args, { uid: 163637592, action: 'unfollow' })
+  assert.equal(calls.filter((c) => c.name === 'bili_user_info').length, 1)
+
+  const failedCore = { async call(name) { if (name === 'bili_follow_user') return { ok: false, error: '风控' }; return { ok: true } } }
+  const failed = await followUp({ bilibiliCore: failedCore, uid: 42 })
+  assert.equal(failed.ok, false)
+  assert.match(failed.error, /风控/)
+
+  const emptyQuery = await followUp({ bilibiliCore: core, query: '  ' })
+  assert.equal(emptyQuery.ok, false)
+  const noUser = await followUp({ bilibiliCore: { async call(name) { if (name === 'bili_search_user') return { ok: true, users: [] }; return { ok: true } } }, query: '没有的人' })
+  assert.equal(noUser.ok, false)
 })
