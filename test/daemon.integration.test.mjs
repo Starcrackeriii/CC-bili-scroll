@@ -438,6 +438,29 @@ test('non-loopback bind requires BILI_DAEMON_ALLOW_REMOTE=1 and still enforces b
   assert.equal(res.status, 401)
 })
 
+test('BILI_MEMORY_DIR stores memory markdown in a subdirectory inside app home', async (t) => {
+  const appHome = tempHome(t)
+  const { core } = makeFakeCore()
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_MEMORY_DIR: 'memory' },
+    logger: makeLogger().logger,
+    bilibiliCore: core,
+    clock: FIXED_CLOCK,
+  })
+  t.after(() => started.stop('test'))
+  assert.equal(started.ok, true)
+  assert.equal(existsSync(path.join(appHome, 'memory', 'duty.md')), true)
+  assert.equal(existsSync(path.join(appHome, 'duty.md')), false)
+  assert.equal(started.stateStore.memoryDir, path.join(appHome, 'memory'))
+  const report = started.stateStore.appendReport({ day: '2026-11-07', text: 'hello' })
+  assert.equal(report, path.join(appHome, 'memory', 'out', '2026-11-07.md'))
+  assert.equal(existsSync(report), true)
+  const seen = started.stateStore.appendSeen({ day: '2026-11-07', bvid: BV1, title: 't', up: 'u', status: '跳过' })
+  assert.equal(seen, path.join(appHome, 'memory', 'seen.md'))
+  assert.equal(existsSync(path.join(appHome, 'seen.md')), false)
+})
+
 test('daemon startup fails cleanly on invalid config', async (t) => {
   const appHome = tempHome(t)
   writeFileSync(path.join(appHome, 'config.json'), '{ not valid json', 'utf8')
@@ -466,6 +489,7 @@ test('daemon startup fails cleanly on invalid config', async (t) => {
     ['port range', { BILI_DAEMON_PORT: '70000' }, /port/i],
     ['numeric port', { BILI_DAEMON_PORT: 1.5 }, /port/i],
     ['non-loopback host', { BILI_DAEMON_PORT: '0', BILI_DAEMON_HOST: '0.0.0.0' }, /loopback/i],
+    ['memory dir escape', { BILI_DAEMON_PORT: '0', BILI_MEMORY_DIR: '/tmp/outside-memory-dir' }, /BILI_MEMORY_DIR/i],
     ['empty path', { BILI_DAEMON_PORT: '0', BILI_DAEMON_PATH: 'mcp' }, /path/i],
   ]) {
     const bindHome = tempHome(t, 'bili-bind-')

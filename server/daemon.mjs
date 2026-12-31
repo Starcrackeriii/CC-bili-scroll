@@ -332,6 +332,23 @@ function readBindConfig({ env, options }) {
   return { host, port, path: mcpPath, allowNonLoopback: allowNonLoopback && !isLoopbackHost(host) }
 }
 
+function resolveMemoryDir({ home, env, options }) {
+  const source = env && typeof env === 'object' ? env : {}
+  let raw
+  if (options && options.memoryDir !== undefined && options.memoryDir !== null) raw = options.memoryDir
+  else raw = typeof source.BILI_MEMORY_DIR === 'string' ? source.BILI_MEMORY_DIR.trim() : ''
+  if (raw === undefined || raw === null || raw === '') return home
+  if (typeof raw !== 'string' || raw.includes('\0')) {
+    throw new DaemonError('invalid_config', 'BILI_MEMORY_DIR must be a non-empty path string')
+  }
+  const dir = path.resolve(home, raw)
+  const rel = path.relative(home, dir)
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new DaemonError('invalid_config', 'BILI_MEMORY_DIR must be inside the app home')
+  }
+  return dir
+}
+
 // ───────────────────────── Provider ─────────────────────────
 
 function providerReasons(loaded) {
@@ -865,6 +882,17 @@ export async function startDaemon(options = {}) {
   } catch (error) {
     throw new DaemonError('invalid_config', `cannot prepare app home (${error?.code || 'error'})`)
   }
+  let memoryDir
+  try {
+    memoryDir = resolveMemoryDir({ home, env, options: opts })
+    mkdirSync(memoryDir, { recursive: true })
+  } catch (error) {
+    const wrapped = error instanceof DaemonError
+      ? error
+      : new DaemonError('invalid_config', `cannot prepare memory directory (${error?.code || 'error'})`)
+    safeLogger.error(`daemon startup failed: ${wrapped.message}`)
+    throw wrapped
+  }
 
   const configStore = opts.configStore ?? createDaemonConfigStore({ appHome: home })
   const injectedConfigStore = opts.configStore !== undefined && opts.configStore !== null
@@ -1033,15 +1061,15 @@ export async function startDaemon(options = {}) {
     }
     if (typeof token === 'string' && token.trim()) secretValues.add(token.trim())
 
-    // 3. 铺运行脚本与值班章程到 appHome（绝不写插件包目录）。
+    // 3. 铺运行脚本到 appHome；值班章程（记忆/人设 Markdown）铺到 memoryDir。
     ensureHomeFiles(PACKAGE_ROOT, home, (message) => safeLogger.debug(message))
-    ensureCharter(PACKAGE_ROOT, home, (message) => safeLogger.info(message))
-    const charterFile = path.join(home, 'duty.md')
+    ensureCharter(PACKAGE_ROOT, home, (message) => safeLogger.info(message), memoryDir)
+    const charterFile = path.join(memoryDir, 'duty.md')
     const hasCharter = existsSync(charterFile)
 
     // 4. 共享存储与服务。
     const clock = typeof opts.clock === 'function' ? opts.clock : (opts.clock ?? Date.now)
-    const stateStore = opts.stateStore ?? createStateStore({ appHome: home, clock })
+    const stateStore = opts.stateStore ?? createStateStore({ appHome: home, memoryDir, clock })
     const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, clock })
     const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, clock })
 
@@ -1052,6 +1080,7 @@ export async function startDaemon(options = {}) {
     }
     Object.assign(childEnv, {
       BILI_DUTY_HOME: home,
+      BILI_MEMORY_DIR: memoryDir,
       BILI_MCP_TOOLS: BILI_CORE_TOOLS.join(','),
       PYTHONUTF8: '1',
       PYTHONIOENCODING: 'utf-8',
