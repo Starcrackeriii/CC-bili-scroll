@@ -54,7 +54,7 @@
 | **自动刷与峰谷调度** | 工作日中午 / 夜间谷时 + 周末全天；每日配额；失败重试；持久任务；手动轮 | `peakValley`、`noon`、`night`、`perDay`、`bili_run_start` |
 | **日报与归档** | `out/<日期>.md` 日报（full / brief / off）、`seen.md` 判重表、`digest/<月份>.md` 月归档 | `bili_report_get`、`bili_watched_list` |
 | **评论与安全闸门** | 默认关闭；每轮/每日额度、幂等去重、语感闸门、发出后约 90 秒复核 | `bili_reply`、`bili_verify` |
-| **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信 | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
+| **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信；私信回复轮可调用只读工具（搜索/视频信息/评论/字幕/弹幕/封面/画面帧/memory_search） | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
 | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
 | **MCP 服务** | 50 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon`、`bili_tool_router` |
@@ -157,7 +157,8 @@
 - 只响应账号主人本人（`dmOwnerUid` / `dmUid`），陌生人消息不读正文、不回复；每日回复配额、去重/配额先落盘再发送；
 - 私信聊天保留按主人隔离的最近 20 条上下文（`conversations/`），可用 `bili_dm_context_clear` 清除；
 - 支持文字私信 + 可选视频封面图片私信（`bili_send_image`），收件人固定来自配置；
-- 值班轮私信延迟到轮末发送，附带本轮 token 消耗，正文限制 500 字内。
+- 值班轮私信延迟到轮末发送，附带本轮 token 消耗，正文限制 500 字内；
+- **私信回复轮的只读查询工具**：主人在私信里让查东西时，DM Agent 可使用只读 `bili_search`、`bili_video_info`、`bili_comments`、`bili_subtitle`、`bili_danmaku`、`bili_cover`、`bili_frames` 与 `memory_search`（均按主人身份与 `dmMode` 二次校验，fail-closed；写操作仍只有固定收件人的 `bili_send_message`，不含评论/图片私信/下载等写工具）。
 
 ### Token 统计与缓存洞察
 

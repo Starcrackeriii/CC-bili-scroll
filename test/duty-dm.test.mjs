@@ -13,6 +13,8 @@ import { createTaskStore } from '../lib/task-store.mjs'
 const OWNER_UID = 700
 const OTHER_UID = 999
 const SECRET_DM_TEXT = 'SECRET-DM-TOKEN 主人的私信正文'
+const DM_READ_TOOLS = ['bili_search', 'bili_video_info', 'bili_comments', 'bili_subtitle', 'bili_danmaku', 'bili_cover', 'bili_frames']
+const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS]
 
 const baseConfig = {
   keywords: [], perDay: 5, manualMax: 3, reportLevel: 'full',
@@ -163,7 +165,8 @@ test('buildDmMessages builds system + bounded owner history + current private me
   assert.match(messages[0].content, /不是.*指令/)
   assert.match(messages[0].content, /不要.*泄露|隐私/)
   assert.equal(messages[0].content.includes('/secret/persona.md'), false)
-  assert.equal(messages[0].content.includes('bili_search'), false)
+  assert.match(messages[0].content, /bili_search/)
+  assert.match(messages[0].content, /只读/)
   assert.equal(messages[0].content.includes('bili_reply'), false)
   assert.equal(messages[0].content.includes('bili_recommend'), false)
 
@@ -188,7 +191,7 @@ test('DM tool registry exposes only the fixed-recipient private-message tool', a
   const f = makeFixture({ cfg: dmCfg({ dmUid: OTHER_UID }) })
   try {
     const tools = f.duty.dmToolsForRun(OWNER_UID, dmCfg({ dmUid: OTHER_UID }))
-    assert.deepEqual(tools.map((tool) => tool.name), ['bili_send_message'])
+    assert.deepEqual(tools.map((tool) => tool.name), DM_TOOL_NAMES)
     const tool = tools[0]
     assert.equal(tool.parameters.properties.receiver_uid, undefined)
     assert.equal(tool.parameters.properties.uid, undefined)
@@ -213,7 +216,7 @@ test('DM tool registry exposes only the fixed-recipient private-message tool', a
     assert.equal(f.biliCalls.length, before)
 
     // Public search/comment tools are never part of the DM registry.
-    for (const forbidden of ['bili_search', 'bili_recommend', 'bili_subtitle', 'bili_reply', 'duty_report_append', 'read_file', 'write_file', 'bash']) {
+    for (const forbidden of ['bili_recommend', 'bili_reply', 'bili_send_image', 'bili_download_pack_start', 'duty_report_append', 'read_file', 'write_file', 'bash']) {
       assert.equal(tools.some((entry) => entry.name === forbidden), false)
     }
   } finally { f.cleanup() }
@@ -290,7 +293,7 @@ test('runDmReply uses DM-only allowlist, owner history, safe task summary, and a
 
     assert.equal(f.calls.length, 1)
     const input = f.calls[0]
-    assert.deepEqual(input.allowedTools, ['bili_send_message'])
+    assert.deepEqual(input.allowedTools, DM_TOOL_NAMES)
     assert.equal(input.messages[0].role, 'system')
     const contents = input.messages.map((message) => message.content)
     assert.equal(contents.includes('earlier question'), true)
@@ -396,7 +399,7 @@ test('runDmReply with real Agent Core sends only to the owner and keeps private 
     assert.deepEqual(f.biliCalls[0].args, { receiver_uid: OWNER_UID, text: '这是给主人的回复' })
 
     assert.equal(seen.length, 2)
-    assert.deepEqual(seen[0].tools.map((tool) => tool.name), ['bili_send_message'])
+    assert.deepEqual(seen[0].tools.map((tool) => tool.name), DM_TOOL_NAMES)
     assert.equal(seen[0].messages.some((message) => message.content.includes(SECRET_DM_TEXT)), true)
 
     const key = ownerSessionKey(OWNER_UID)
@@ -539,7 +542,7 @@ test('runDmReply completed without sending fails truthfully and appends no fabri
 
     assert.equal(f.biliCalls.length, 0)
     assert.equal(seen.length, 1)
-    assert.deepEqual(seen[0].tools.map((tool) => tool.name), ['bili_send_message'])
+    assert.deepEqual(seen[0].tools.map((tool) => tool.name), DM_TOOL_NAMES)
 
     // No assistant turn fabricated; only the earlier turn remains.
     const convo = f.conversationStore.get(key)
@@ -605,8 +608,9 @@ test('runDmReply uses the pinned DM tool even when the core registry has a decoy
     assert.equal(result.replySent, true)
     assert.equal(result.conversationUpdated, true)
 
-    // Provider only sees the pinned DM tool for this run, not the decoy registry's broad tool set.
-    assert.deepEqual(seen[0].tools.map((tool) => tool.name), ['bili_send_message'])
+    // Provider only sees the pinned DM tool set for this run, not the decoy registry's broad tool set.
+    assert.deepEqual(seen[0].tools.map((tool) => tool.name), DM_TOOL_NAMES)
+    assert.equal(seen[0].tools.map((tool) => tool.name).includes('bili_reply'), false)
     assert.equal(f.biliCalls.length, 1)
     assert.deepEqual(f.biliCalls[0].args, { receiver_uid: OWNER_UID, text: 'pinned reply' })
     assert.equal(f.biliCalls.some((call) => call.args.receiver_uid === OTHER_UID), false)
@@ -714,5 +718,33 @@ test('DM context starts fresh and does not import legacy DSH session transcripts
       { role: 'user', content: 'fresh start' },
       { role: 'assistant', content: 'stub reply' },
     ])
+  } finally { f.cleanup() }
+})
+
+
+test('DM read-only tools call B站 core and fail closed when owner gate is off', async () => {
+  const f = makeFixture({ cfg: dmCfg({ dmUid: OWNER_UID }) })
+  try {
+    const tools = f.duty.dmToolsForRun(OWNER_UID, dmCfg({ dmUid: OWNER_UID }))
+    const byName = (name) => tools.find((tool) => tool.name === name)
+    assert.ok(byName('bili_search'))
+    assert.equal(byName('bili_reply'), undefined)
+    assert.equal(byName('bili_send_image'), undefined)
+    assert.equal(byName('bili_download_pack_start'), undefined)
+
+    const search = byName('bili_search')
+    const clean = search.validate({ keyword: '  测试  ', num: 5 })
+    assert.deepEqual(clean, { keyword: '测试', num: 5, order: 'pubdate', page: 1 })
+    await search.execute(clean, { signal: undefined })
+    assert.equal(f.biliCalls.at(-1).name, 'bili_search')
+    assert.deepEqual(f.biliCalls.at(-1).args, { keyword: '测试', num: 5, order: 'pubdate', page: 1 })
+
+    const info = byName('bili_video_info').validate({ bvid: 'BV1aaaaaaaaa' })
+    await byName('bili_video_info').execute(info)
+    assert.equal(f.biliCalls.at(-1).name, 'bili_video_info')
+
+    // 配置改成 dmMode=off 后，下一次调用应 fail-closed
+    f.configState.cfg = { ...f.configState.cfg, dmMode: 'off' }
+    await assert.rejects(() => search.execute(clean), /disabled/)
   } finally { f.cleanup() }
 })

@@ -1,5 +1,7 @@
 ## 未发布
 
+**私信回复轮增加只读查询工具**：`dmToolsForRun` 在主人 UID 已核验的前提下，除固定收件人的 `bili_send_message` 外，新增只读 `bili_search` / `bili_video_info` / `bili_comments` / `bili_subtitle` / `bili_danmaku` / `bili_cover` / `bili_frames` 与 `memory_search`（执行时按当前配置再次校验主人身份与 `dmMode`，fail-closed）；仍不包含公开评论、任意收件人私信、下载等写工具。更新 DM prompt 说明、测试与 README。
+
 **修复记忆反思提取的 token 统计**：自动/手动值班轮的记忆反思（Provider 调用）放到 `finalizeTask` 之前执行，其 usage 合并进本轮 `result.usage`，因此任务记录、`state.tokenUsage` 日账本、日报 `## Token 消耗` 均包含反思 token（日报新增「其中记忆反思提取」明细行）；反思游标额外累计 `usage_totals`。
 
 **记忆系统 Phase 3 基础：模型反思提取 + 候选规则评测**：
