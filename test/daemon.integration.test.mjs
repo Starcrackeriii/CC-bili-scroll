@@ -474,6 +474,12 @@ test('daemon migrates legacy flat memory files into memory/{persona,evidence}', 
   writeFileSync(path.join(appHome, 'out', '2026-11-06.md'), 'legacy report\n', 'utf8')
   mkdirSync(path.join(appHome, 'digest'), { recursive: true })
   writeFileSync(path.join(appHome, 'digest', '2026-11.md'), 'legacy digest\n', 'utf8')
+  mkdirSync(path.join(appHome, 'conversations'), { recursive: true })
+  writeFileSync(path.join(appHome, 'conversations', 'owner.json'), '{"messages":[]}', 'utf8')
+  mkdirSync(path.join(appHome, 'state'), { recursive: true })
+  writeFileSync(path.join(appHome, 'state', 'state.json'), '{"automation":{}}', 'utf8')
+  mkdirSync(path.join(appHome, 'tasks'), { recursive: true })
+  writeFileSync(path.join(appHome, 'tasks', 'task-1.json'), '{"state":"completed"}', 'utf8')
   const { core } = makeFakeCore()
   const started = await startDaemon({
     appHome,
@@ -489,6 +495,9 @@ test('daemon migrates legacy flat memory files into memory/{persona,evidence}', 
   assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'comments.md'), 'utf8'), 'legacy comments\n')
   assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'out', '2026-11-06.md'), 'utf8'), 'legacy report\n')
   assert.equal(readFileSync(path.join(appHome, 'memory', 'evidence', 'digest', '2026-11.md'), 'utf8'), 'legacy digest\n')
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'conversations', 'owner.json'), 'utf8'), '{"messages":[]}')
+  assert.equal(existsSync(path.join(appHome, 'memory', 'ledger', 'state.json')), true)
+  assert.equal(readFileSync(path.join(appHome, 'memory', 'tasks', 'task-1.json'), 'utf8'), '{"state":"completed"}')
   assert.equal(existsSync(path.join(appHome, 'duty.md')), false)
   assert.equal(existsSync(path.join(appHome, 'seen.md')), false)
   assert.equal(existsSync(path.join(appHome, 'out')), false)

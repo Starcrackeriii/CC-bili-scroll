@@ -54,14 +54,14 @@ test('readState：文件不存在、损坏或非对象 JSON 时返回空对象',
   const store = createStateStore({ appHome: home })
   assert.deepEqual(store.readState(), {})
 
-  mkdirSync(join(home, 'state'), { recursive: true })
-  writeFileSync(join(home, 'state', 'state.json'), '{broken', 'utf8')
+  mkdirSync(join(home, 'memory', 'ledger'), { recursive: true })
+  writeFileSync(join(home, 'memory', 'ledger', 'state.json'), '{broken', 'utf8')
   assert.deepEqual(store.readState(), {})
 
-  writeFileSync(join(home, 'state', 'state.json'), '[1,2,3]', 'utf8')
+  writeFileSync(join(home, 'memory', 'ledger', 'state.json'), '[1,2,3]', 'utf8')
   assert.deepEqual(store.readState(), {})
 
-  writeFileSync(join(home, 'state', 'state.json'), 'null', 'utf8')
+  writeFileSync(join(home, 'memory', 'ledger', 'state.json'), 'null', 'utf8')
   assert.deepEqual(store.readState(), {})
 })
 
@@ -77,9 +77,9 @@ test('patchState：浅合并到当前状态并原子写入 state/state.json', (t
   assert.deepEqual(second, { day: '2026-11-07', count: 1, picked: 2 })
   assert.deepEqual(store.readState(), second)
 
-  const file = join(home, 'state', 'state.json')
+  const file = join(home, 'memory', 'ledger', 'state.json')
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), second)
-  assert.deepEqual(readdirSync(join(home, 'state')), ['state.json'])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'ledger')), ['state.json'])
 })
 
 test('patchState：非法补丁被拒绝，不改变已有状态', (t) => {
@@ -100,7 +100,7 @@ test('patchState：非法补丁被拒绝，不改变已有状态', (t) => {
 test('patchState：rename 失败时同步抛错并清理临时文件', (t) => {
   const { home } = tempHome(t)
   const store = createStateStore({ appHome: home })
-  const stateDir = join(home, 'state')
+  const stateDir = join(home, 'memory', 'ledger')
   mkdirSync(join(stateDir, 'state.json'), { recursive: true })
   writeFileSync(join(stateDir, 'state.json', 'keep'), 'x', 'utf8')
 

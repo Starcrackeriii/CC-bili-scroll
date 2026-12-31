@@ -21,7 +21,7 @@ function tempHome(t) {
 }
 
 function conversationFile(home, key) {
-  return join(home, 'conversations', `${key}.json`)
+  return join(home, 'memory', 'conversations', `${key}.json`)
 }
 
 test('ownerSessionKey hashes normalized owner UID without exposing raw UID', () => {
@@ -45,7 +45,7 @@ test('appendTurn stores ordered user/assistant turns and reloads from disk', (t)
   const file = conversationFile(home, key)
 
   assert.deepEqual(store.get(key), { messages: [], updatedAt: null })
-  assert.equal(existsSync(join(home, 'conversations')), true)
+  assert.equal(existsSync(join(home, 'memory', 'conversations')), true)
 
   const first = store.appendTurn(key, 'hello', 'hi there')
   assert.deepEqual(first.messages, [
@@ -93,7 +93,7 @@ test('conversations are isolated per owner and filenames never contain the raw U
     { role: 'assistant', content: 'reply B' },
   ])
 
-  const names = readdirSync(join(home, 'conversations')).sort()
+  const names = readdirSync(join(home, 'memory', 'conversations')).sort()
   assert.deepEqual(names, [`${keyA}.json`, `${keyB}.json`].sort())
   for (const name of names) {
     assert.match(name, /^[a-f0-9]{64}\.json$/)
@@ -152,7 +152,7 @@ test('corrupt records are treated as empty and recovered predictably', (t) => {
   const store = createConversationStore({ appHome: home })
   const key = ownerSessionKey(555)
   const file = conversationFile(home, key)
-  mkdirSync(join(home, 'conversations'), { recursive: true })
+  mkdirSync(join(home, 'memory', 'conversations'), { recursive: true })
 
   writeFileSync(file, '{not valid json', 'utf8')
   assert.deepEqual(store.get(key), { messages: [], updatedAt: null })
@@ -179,13 +179,13 @@ test('invalid session keys and symlink escapes are rejected', (t) => {
     assert.throws(() => store.appendTurn(bad, 'u', 'a'), TypeError, `appendTurn should reject ${bad}`)
     assert.throws(() => store.clear(bad), TypeError, `clear should reject ${bad}`)
   }
-  assert.equal(existsSync(join(home, 'conversations')), true)
-  assert.deepEqual(readdirSync(join(home, 'conversations')), [])
+  assert.equal(existsSync(join(home, 'memory', 'conversations')), true)
+  assert.deepEqual(readdirSync(join(home, 'memory', 'conversations')), [])
 
   const outside = tempHome(t)
   const outsideFile = join(outside, 'outside.json')
   writeFileSync(outsideFile, JSON.stringify({ version: 1, messages: [], updatedAt: '2026-11-07T10:00:00.000Z' }), 'utf8')
-  mkdirSync(join(home, 'conversations'), { recursive: true })
+  mkdirSync(join(home, 'memory', 'conversations'), { recursive: true })
   symlinkSync(outsideFile, conversationFile(home, key))
   assert.throws(() => store.get(key), /escapes/)
   assert.throws(() => store.appendTurn(key, 'u', 'a'), /escapes/)
@@ -193,7 +193,8 @@ test('invalid session keys and symlink escapes are rejected', (t) => {
 
   const linkedHome = tempHome(t)
   const target = tempHome(t)
-  symlinkSync(target, join(linkedHome, 'conversations'))
+  mkdirSync(join(linkedHome, 'memory'), { recursive: true })
+  symlinkSync(target, join(linkedHome, 'memory', 'conversations'))
   assert.throws(() => createConversationStore({ appHome: linkedHome }), /escapes/)
 })
 
@@ -211,7 +212,7 @@ test('store validates inputs and writes atomically without leaving temp files', 
   assert.throws(() => store.appendTurn(key, 'user', null), TypeError)
 
   store.appendTurn(key, 'first', 'reply')
-  const names = readdirSync(join(home, 'conversations'))
+  const names = readdirSync(join(home, 'memory', 'conversations'))
   assert.deepEqual(names, [`${key}.json`])
   assert.doesNotThrow(() => JSON.parse(readFileSync(conversationFile(home, key), 'utf8')))
 })

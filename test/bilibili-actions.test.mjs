@@ -692,7 +692,8 @@ test('verifyComments：只读消费已迁移的旧 verify-state.json（7 天内�
   const legacy = JSON.stringify({
     317831597441: { visible: true, at: TODAY.getTime(), how: '顶层·最新一页', bv: A, likes: 5 },
   }, null, 2)
-  writeFileSync(join(f.appHome, 'verify-state.json'), legacy, 'utf8')
+  mkdirSync(join(f.appHome, 'memory', 'ledger'), { recursive: true })
+  writeFileSync(join(f.appHome, 'memory', 'ledger', 'verify-state.json'), legacy, 'utf8')
   writeCommentSeen(f.appHome, [`| ${A} | 317831597441 | 0 | 2026-11-07 | 正文 |`])
 
   const res = await f.actions.verifyComments({ trigger: 'manual' })
@@ -700,7 +701,7 @@ test('verifyComments：只读消费已迁移的旧 verify-state.json（7 天内�
   assert.equal(res.checked.length, 0)
   assert.equal(res.skipped, 1)
   assert.equal(f.calls.length, 0)
-  assert.equal(readFileSync(join(f.appHome, 'verify-state.json'), 'utf8'), legacy, '旧文件应保持只读不变')
+  assert.equal(readFileSync(join(f.appHome, 'memory', 'ledger', 'verify-state.json'), 'utf8'), legacy, '旧文件应保持只读不变')
 })
 
 test('verifyComments：commentVerify 账本会剪枝到最近 200 条', async (t) => {

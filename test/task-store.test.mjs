@@ -167,9 +167,9 @@ test('create 写入 tasks/<id>.json，返回 queued 记录；get 读回同一记
   assert.equal(task.error, null)
   assert.equal(JSON.stringify(task).includes('Private message'), false)
 
-  const file = join(home, 'tasks', `${task.task_id}.json`)
+  const file = join(home, 'memory', 'tasks', `${task.task_id}.json`)
   assert.equal(existsSync(file), true)
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${task.task_id}.json`])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [`${task.task_id}.json`])
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), task)
   assert.deepEqual(store.get(task.task_id), task)
   assert.equal(store.get('00000000-0000-4000-8000-000000000999'), null)
@@ -187,7 +187,7 @@ test('默认 idFactory 生成唯一且合法的 UUID 任务 ID', (t) => {
   const ids = tasks.map((task) => task.task_id)
   assert.equal(new Set(ids).size, 3)
   for (const id of ids) assert.match(id, UUID_RE)
-  assert.deepEqual(readdirSync(join(home, 'tasks')).sort(), ids.map((id) => `${id}.json`).sort())
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')).sort(), ids.map((id) => `${id}.json`).sort())
 })
 
 test('create 校验 kind / trigger / configSnapshot，并拒绝调用方指定路径字段', (t) => {
@@ -209,7 +209,7 @@ test('create 校验 kind / trigger / configSnapshot，并拒绝调用方指定�
   for (const key of ['task_id', 'taskId', 'id', 'path', 'file']) {
     assert.throws(() => store.create({ ...baseCreate, [key]: '../../evil' }), TypeError, key)
   }
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [])
 })
 
 test('createTaskStore 拒绝无效 appHome / clock / idFactory', (t) => {
@@ -228,7 +228,7 @@ test('idFactory 返回值必须匹配严格 UUID v4 形态；重复 ID 拒绝覆
     const { home } = tempHome(t)
     const store = createTaskStore({ appHome: home, idFactory: () => bad })
     assert.throws(() => store.create(baseCreate), TypeError, String(bad))
-    assert.deepEqual(readdirSync(join(home, 'tasks')), [])
+    assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [])
   }
 
   const { home } = tempHome(t)
@@ -277,7 +277,8 @@ test('拒绝通过符号链接目录逃出 appHome（同步抛错）', { skip: p
   const { root, home } = tempHome(t)
   const outside = join(root, 'outside')
   mkdirSync(outside, { recursive: true })
-  symlinkSync(outside, join(home, 'tasks'), 'dir')
+  mkdirSync(join(home, 'memory'), { recursive: true })
+  symlinkSync(outside, join(home, 'memory', 'tasks'), 'dir')
   assert.throws(() => {
     const store = createTaskStore({ appHome: home, idFactory: () => '00000000-0000-4000-8000-000000000001' })
     store.create(baseCreate)
@@ -330,9 +331,9 @@ test('合法状态迁移：queued -> running -> completed，时间戳与结果�
   })
   assert.equal(completed.error, null)
 
-  const onDisk = JSON.parse(readFileSync(join(home, 'tasks', `${created.task_id}.json`), 'utf8'))
+  const onDisk = JSON.parse(readFileSync(join(home, 'memory', 'tasks', `${created.task_id}.json`), 'utf8'))
   assert.deepEqual(onDisk, completed)
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${created.task_id}.json`])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [`${created.task_id}.json`])
 })
 
 test('queued -> cancelled 不设 started_at；running -> failed/cancelled 保留 started_at', (t) => {
@@ -369,7 +370,7 @@ test('queued -> cancelled 不设 started_at；running -> failed/cancelled 保留
 
 test('拒绝非法状态迁移与终态再迁移，磁盘记录保持不变', (t) => {
   const { home, store } = setup(t)
-  const fileOf = (id) => join(home, 'tasks', `${id}.json`)
+  const fileOf = (id) => join(home, 'memory', 'tasks', `${id}.json`)
 
   const queued = store.create(baseCreate)
   const beforeQ = readFileSync(fileOf(queued.task_id), 'utf8')
@@ -481,7 +482,7 @@ test('跨进程并发 create 同一 ID：只有一个成功，另一个原子失
 
   const store = createTaskStore({ appHome: home, idFactory: () => id })
   assert.equal(store.get(id).state, 'queued')
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${id}.json`])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [`${id}.json`])
   assert.equal(existsSync(join(root, 'evil')), false)
 })
 
@@ -499,13 +500,13 @@ test('跨进程并发 transition 同一边：只有一个成功，另一个被�
   const after = store.get(task.task_id)
   assert.equal(after.state, 'running')
   assert.equal(typeof after.started_at, 'string')
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${task.task_id}.json`])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [`${task.task_id}.json`])
 })
 
 test('transition 使用排他锁：活锁等待超时报 lock_timeout 且不改记录；陈旧锁可回收', (t) => {
   const { home, store } = setup(t)
   const task = store.create(baseCreate)
-  const lockFile = join(home, 'tasks', `${task.task_id}.json.lock`)
+  const lockFile = join(home, 'memory', 'tasks', `${task.task_id}.json.lock`)
   writeFileSync(lockFile, 'other-owner', { encoding: 'utf8', mode: 0o600 })
 
   const impatient = createTaskStore({ appHome: home, lockWaitMs: 0, idFactory: makeIds() })
@@ -522,7 +523,7 @@ test('transition 使用排他锁：活锁等待超时报 lock_timeout 且不改�
   const running = store.transition(task.task_id, 'running')
   assert.equal(running.state, 'running')
   assert.equal(existsSync(lockFile), false)
-  assert.deepEqual(readdirSync(join(home, 'tasks')), [`${task.task_id}.json`])
+  assert.deepEqual(readdirSync(join(home, 'memory', 'tasks')), [`${task.task_id}.json`])
   assert.equal(store.list()[0].state, 'running')
 })
 
@@ -548,7 +549,7 @@ test('损坏或结构非法的任务文件：get/transition 抛 corrupt_task，l
   const wrongShapeId = '00000000-0000-4000-8000-000000000778'
   const wrongStateId = '00000000-0000-4000-8000-000000000779'
   const wrongIdId = '00000000-0000-4000-8000-000000000780'
-  const tasksDir = join(home, 'tasks')
+  const tasksDir = join(home, 'memory', 'tasks')
   writeFileSync(join(tasksDir, `${corruptId}.json`), '{broken', 'utf8')
   writeFileSync(join(tasksDir, `${wrongShapeId}.json`), '[1,2,3]', 'utf8')
   writeFileSync(join(tasksDir, `${wrongStateId}.json`), JSON.stringify({
@@ -632,7 +633,7 @@ test('create 快照与 transition patch 不含密钥或私信正文（写入文�
   })
   assert.equal({}.polluted, undefined)
 
-  const rawAfterCreate = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  const rawAfterCreate = readFileSync(join(home, 'memory', 'tasks', `${task.task_id}.json`), 'utf8')
   for (const needle of [
     'sk-snapshot-secret-1', 'sk-snapshot-secret-2', 'snapshot-token-3', 'snapshot-refresh-4',
     'snapshot-password-5', 'snapshot-secret-6', 'bili-sessdata-7', 'bili-jct-8', 'bili-uid-9',
@@ -670,7 +671,7 @@ test('create 快照与 transition patch 不含密钥或私信正文（写入文�
   }
   assert.match(finished.error.message, /REDACTED/)
 
-  const rawAfterFinish = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  const rawAfterFinish = readFileSync(join(home, 'memory', 'tasks', `${task.task_id}.json`), 'utf8')
   for (const needle of ['sk-patch-secret-19', 'sk-live-token-20', 'sk-live-21', 'usage-secret-22', 'Private usage 23', 'sk-error-24', 'bili-err-25', 'err-token-26', 'err-pass-27', 'err-pass-28', 'secret stack 29', 'sk-error-detail-30']) {
     assert.equal(rawAfterFinish.includes(needle), false, needle)
   }
@@ -713,7 +714,7 @@ test('裸 sk- 令牌、provider key 键名、auth/bearer/tokens 被脱敏或剔�
     nested: { note: '裸令牌 [REDACTED] 与 [REDACTED] 都要抹掉' },
   })
 
-  const rawCreate = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  const rawCreate = readFileSync(join(home, 'memory', 'tasks', `${task.task_id}.json`), 'utf8')
   for (const secret of [
     'openai-secret-1', 'deepseek-secret-2', 'bili-secret-3', 'openai-secret-4', 'auth-secret-5',
     'bili-auth-secret-5b', 'bearer-secret-6', 'tokens-secret-7', 'auth-tokens-secret-8', 'provider-key-secret-9',
@@ -731,7 +732,7 @@ test('裸 sk- 令牌、provider key 键名、auth/bearer/tokens 被脱敏或剔�
     assert.equal(text.includes('sk-'), false, text)
     assert.match(text, /\[REDACTED\]/)
   }
-  const rawFinish = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
+  const rawFinish = readFileSync(join(home, 'memory', 'tasks', `${task.task_id}.json`), 'utf8')
   for (const secret of [
     'sk-summary-1234567890', 'sk-9876543210abcdef', 'sk-error-abcdef123456', 'sk-1234567890abcdef',
   ]) {
@@ -851,8 +852,8 @@ test('写入失败时原记录保持不变、不遗留临时文件', { skip: pro
   const { home, store, clock } = setup(t)
   const task = store.create(baseCreate)
   store.transition(task.task_id, 'running')
-  const before = readFileSync(join(home, 'tasks', `${task.task_id}.json`), 'utf8')
-  const tasksDir = join(home, 'tasks')
+  const before = readFileSync(join(home, 'memory', 'tasks', `${task.task_id}.json`), 'utf8')
+  const tasksDir = join(home, 'memory', 'tasks')
 
   chmodSync(tasksDir, 0o555)
   t.after(() => {

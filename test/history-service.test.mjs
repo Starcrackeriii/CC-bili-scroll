@@ -123,7 +123,8 @@ test('listWatched：解析判重表、评论记录与私信回执，并标出 pi
     `| 2026-11-06 | ${C} | 标题C | UP3 | 跳过 |`,
     `| 2026-11-06 | ${D} | 标题D | UP4 | 挑了 |`,
   ])
-  writeFileSync(join(f.appHome, 'dm-deliveries.jsonl'), JSON.stringify({
+  mkdirSync(join(f.appHome, 'memory', 'ledger'), { recursive: true })
+  writeFileSync(join(f.appHome, 'memory', 'ledger', 'dm-deliveries.jsonl'), JSON.stringify({
     day: '2026-11-06', bvids: [D, 'not-a-bv'],
   }) + '\n', 'utf8')
 

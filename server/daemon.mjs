@@ -1073,8 +1073,8 @@ export async function startDaemon(options = {}) {
     // 4. 共享存储与服务。
     const clock = typeof opts.clock === 'function' ? opts.clock : (opts.clock ?? Date.now)
     const stateStore = opts.stateStore ?? createStateStore({ appHome: home, memoryDir, clock })
-    const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, clock })
-    const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, clock })
+    const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, memoryDir, clock })
+    const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, memoryDir, clock })
 
     // 5. Bilibili Core（懒启动 Python MCP 子进程，不继承 API key）。
     const childEnv = {}

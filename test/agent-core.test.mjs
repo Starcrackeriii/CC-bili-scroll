@@ -364,7 +364,7 @@ test('thrown tool errors persist failed outcome and redact secrets', async (t) =
   assert.equal(result.error.message.includes(token), false)
   assert.equal(f.calls.length, 1)
 
-  const raw = readFileSync(join(f.appHome, 'tasks', `${f.taskId}.json`), 'utf8')
+  const raw = readFileSync(join(f.appHome, 'memory', 'tasks', `${f.taskId}.json`), 'utf8')
   assert.equal(raw.includes(secret), false)
   assert.equal(raw.includes(token), false)
   const task = f.taskStore.get(f.taskId)

@@ -231,7 +231,7 @@ test('runDmReply rejects strangers, unconfigured owners, and closed DM gates wit
     assert.equal(mismatch.replySent, false)
     assert.equal(f.calls.length, 0)
     assert.equal(f.biliCalls.length, 0)
-    assert.deepEqual(readdirSync(join(f.appHome, 'tasks')), [])
+    assert.deepEqual(readdirSync(join(f.appHome, 'memory', 'tasks')), [])
     assert.deepEqual(f.conversationStore.get(ownerSessionKey(OTHER_UID)), { messages: [], updatedAt: null })
     assert.deepEqual(f.conversationStore.get(ownerSessionKey(OWNER_UID)), { messages: [], updatedAt: null })
 
@@ -253,7 +253,7 @@ test('runDmReply rejects strangers, unconfigured owners, and closed DM gates wit
 
     assert.equal(f.calls.length, 0)
     assert.equal(f.biliCalls.length, 0)
-    assert.deepEqual(readdirSync(join(f.appHome, 'tasks')), [])
+    assert.deepEqual(readdirSync(join(f.appHome, 'memory', 'tasks')), [])
   } finally { f.cleanup() }
 })
 
@@ -304,7 +304,7 @@ test('runDmReply uses DM-only allowlist, owner history, safe task summary, and a
       { role: 'assistant', content: 'stub reply' },
     ])
 
-    const tasks = readdirSync(join(f.appHome, 'tasks')).filter((name) => name.endsWith('.json'))
+    const tasks = readdirSync(join(f.appHome, 'memory', 'tasks')).filter((name) => name.endsWith('.json'))
     assert.equal(tasks.length, 1)
     const task = f.taskStore.get(result.taskId)
     assert.equal(task.kind, 'dm_reply')
@@ -655,7 +655,7 @@ test('DM conversation store is created from stateStore.appHome or explicit appHo
   try {
     const result = await f.duty.runDmReply({ ownerUid: OWNER_UID, text: 'auto store' })
     assert.equal(result.state, 'completed')
-    const files = readdirSync(join(f.appHome, 'conversations'))
+    const files = readdirSync(join(f.appHome, 'memory', 'conversations'))
     assert.deepEqual(files, [`${ownerSessionKey(OWNER_UID)}.json`])
     assert.equal(f.duty.clearDmContext(OWNER_UID), true)
   } finally { f.cleanup() }
@@ -686,7 +686,7 @@ test('DM conversation store is created from stateStore.appHome or explicit appHo
     duty = createDutyAgent({ agentCore, bilibiliCore, stateStore: stripHome, configStore, taskStore, appHome })
     const result = await duty.runDmReply({ ownerUid: OWNER_UID, text: 'explicit appHome' })
     assert.equal(result.state, 'completed')
-    assert.equal(existsSync(join(appHome, 'conversations', `${ownerSessionKey(OWNER_UID)}.json`)), true)
+    assert.equal(existsSync(join(appHome, 'memory', 'conversations', `${ownerSessionKey(OWNER_UID)}.json`)), true)
 
     const noStoreDuty = createDutyAgent({ agentCore, bilibiliCore, stateStore: stripHome, configStore, taskStore })
     await assert.rejects(

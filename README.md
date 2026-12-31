@@ -231,20 +231,23 @@
 │   │   ├── out/YYYY-MM-DD.md  # 每日日报
 │   │   ├── digest/YYYY-MM.md  # 月度归档
 │   │   └── reports/*.md       # 旧版 / 迁移的逐条视频笔记（只读）
+│   ├── conversations/         # 私信上下文记忆（按主人隔离的 JSON）
+│   ├── ledger/                # 运行态账本：state.json / verify-state.json / dm-deliveries.jsonl
+│   ├── tasks/                 # 持久化任务记录（<task-id>.json）
 │   ├── INDEX.md / MEMORY.md   # 记忆系统预留（后续阶段生成）
 │   └── core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-│                              # 分层记忆系统预留目录（见记忆系统设计文档）
+│                              # 分层学习记忆预留目录（见记忆系统设计文档）
 ├── bili_credential.json       # B 站登录凭证（宿主机已有可直接放进来；没有则扫码登录后写回）
 ├── config.json                # 普通设置（不含明文密钥）
 ├── secrets/local-token        # 本地 MCP bearer 令牌
-├── state/ tasks/ tmp/         # 运行状态 / 持久任务 / 临时产物
-├── conversations/             # 按主人隔离的私信上下文（JSON）
+├── state/                     # 仅运行期进程锁（service.lock）
+├── tmp/                       # 临时产物
 └── .hf-cache/                 # 本地转写模型缓存
 ```
 
 - 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进共享目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
 - 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
-- 配置 `config.json`、任务 `tasks/`、私信上下文 `conversations/`、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在共享目录里，容器重建不丢。
+- 配置 `config.json`、统一记忆根 `memory/`（含 `conversations/`、`ledger/`、`tasks/`）、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在共享目录里，容器重建不丢。
 
 | 记忆 / 档案文件（`memory/` 下） | 内容 |
 |---|---|
@@ -254,10 +257,14 @@
 | `memory/evidence/out/YYYY-MM-DD.md` | 每日日报 |
 | `memory/evidence/digest/YYYY-MM.md` | 月度归档 |
 | `memory/evidence/reports/*.md` | 旧版/迁移的逐条视频笔记（只读） |
+| `memory/conversations/<owner-hash>.json` | 私信上下文记忆（最近 20 条，可清除） |
+| `memory/ledger/state.json` | 运行态账本（配额 / tokenUsage / commentLedger / automation / dm 等） |
+| `memory/ledger/verify-state.json`、`memory/ledger/dm-deliveries.jsonl` | 评论复核账本 / 私信投递账本（按需生成） |
+| `memory/tasks/<task-id>.json` | 持久化任务记录与状态 |
 
-**统一记忆结构（源码与 Docker 相同）**：所有与记忆 / 档案相关的 markdown 都在 `<appHome>/memory/` 下——确定性人设/规章放 `memory/persona/`，既有运营台账/证据源放 `memory/evidence/`，并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录为记忆系统开发做铺垫。它们不会进镜像、不会进 git，容器重建/升级也不丢。自定义 memory / 人设 markdown 也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
+**统一记忆结构（源码与 Docker 相同）**：所有与记忆 / 档案相关的数据都在 `<appHome>/memory/` 下——确定性人设/规章放 `memory/persona/`，既有运营台账/证据源放 `memory/evidence/`，私信上下文记忆放 `memory/conversations/`，运行态账本放 `memory/ledger/`，持久任务放 `memory/tasks/`，并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录为记忆系统开发做铺垫。它们不会进镜像、不会进 git，容器重建/升级也不丢。自定义 memory / 人设 markdown 也可以放进 `memory/`，并在配置里用 `personaSource` 指向容器内路径（如 `/data/memory/xxx.md`）。
 
-> 源码 node 部署同样默认使用 `<appHome>/memory/`；启动时会自动把旧布局（app home 根目录里的 `duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）迁移到 `memory/persona/` 与 `memory/evidence/`（目标已存在时不覆盖、不删除）。也可用 `BILI_MEMORY_DIR` 覆盖记忆根（必须在 app home 内）。
+> 源码 node 部署同样默认使用 `<appHome>/memory/`；启动时会自动把旧布局（app home 根目录里的 `duty.md`、`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`、`conversations/`、`tasks/`、`state/state.json`、`verify-state.json`、`dm-deliveries.jsonl`）迁移到 `memory/` 对应子目录（目标已存在时不覆盖、不删除）。也可用 `BILI_MEMORY_DIR` 覆盖记忆根（必须在 app home 内）。
 
 **权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
 
@@ -746,9 +753,8 @@ app home（默认位置见「[手动安装 Python 依赖](#install-python)」）
   bili_credential.json        # B 站登录凭证（仅当前用户可读；由扫码登录写入）
   secrets/local-token         # 本地 MCP bearer 令牌（daemon/桥接内部使用，绝不打印）
   mcp_server.py / asr.py / pack.py / favops.py   # daemon 启动时铺好的运行时脚本
-  state/state.json            # 运行状态（配额、去重、锁等）
-  tasks/<task-id>.json        # 持久化任务记录与状态
-  conversations/<owner-key>.json  # 按主人 UID 哈希隔离的有限私信上下文（可清除）
+  state/service.lock          # 单实例进程锁（运行期，不属于记忆）
+  tmp/                        # 转写结果、下载打包任务状态（tmp/packs/）
   memory/                     # 统一记忆根（BILI_MEMORY_DIR，默认 <appHome>/memory）
     persona/duty.md           # 可编辑的值班章程（升级规则见下）；另含 duty.md.new / charter.sha256
     evidence/seen.md          # 判重/投递记录
@@ -756,13 +762,17 @@ app home（默认位置见「[手动安装 Python 依赖](#install-python)」）
     evidence/out/YYYY-MM-DD.md    # 日报
     evidence/digest/YYYY-MM.md    # 月归档
     evidence/reports/         # 旧版/迁移的每条视频笔记（独立版只读读取，不再新建）
+    conversations/<owner-key>.json # 按主人 UID 哈希隔离的私信上下文记忆（最近 20 条，可清除）
+    ledger/state.json         # 运行态账本（配额/tokenUsage/commentLedger/automation/dm 等）
+    ledger/verify-state.json  # 评论复核账本（按需生成）
+    ledger/dm-deliveries.jsonl # 私信投递账本（旧版/按需）
+    tasks/<task-id>.json      # 持久化任务记录与状态
     core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-                              # 分层记忆系统预留目录（见 docs/superpowers/specs 记忆系统设计）
-  tmp/                        # 转写结果、下载打包任务状态（tmp/packs/）
+                              # 分层学习记忆预留目录（见 docs/superpowers/specs 记忆系统设计）
   .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
 ```
 
-`BILI_MEMORY_DIR` 环境变量可覆盖统一记忆根（必须在 app home 内；默认 `<appHome>/memory`）。记忆/档案类 Markdown 的布局固定为 `memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）与 `memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）；Docker 镜像默认 `/data/memory`，与源码默认结构完全一致。旧布局文件在 daemon 启动时自动迁移。
+`BILI_MEMORY_DIR` 环境变量可覆盖统一记忆根（必须在 app home 内；默认 `<appHome>/memory`）。记忆布局固定为 `memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）、`memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）、`memory/conversations/`（私信上下文）、`memory/ledger/`（运行态账本）、`memory/tasks/`（持久任务），以及 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 分层记忆预留目录；Docker 镜像默认 `/data/memory`，与源码默认结构完全一致。旧布局文件在 daemon 启动时自动迁移。
 
 运行数据、凭证、报告、日志**绝不写进包安装目录**。`duty.md` 的升级规则：你改过的版本会保留，
 新版另存为 `duty.md.new` 由你手动合并；未改过则随升级自动更新（`charter.sha256` 记账）。
