@@ -202,6 +202,88 @@
 <a id="install"></a>
 ## 安装部署
 
+**两种部署方式功能完全相同，按使用场景任选：**
+
+| 方式 | 适用场景 |
+|---|---|
+| **Docker 部署（推荐）** | 服务器 / NAS / 隔离环境；凭证与数据放在宿主机共享文件夹；内网其他机器上的通用 Agent 通过 HTTP MCP 连接 |
+| **源码 node 部署** | 与通用 Agent 同机部署，stdio 桥接接入（与历史版本行为完全一致） |
+
+<a id="docker"></a>
+### Docker 部署（推荐 · 内网 HTTP MCP，供内网其他机器上的 Agent 使用）
+
+源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、34 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
+
+#### 1. 准备宿主机共享文件夹
+
+在宿主机准备一个共享目录（例如 `./data`），挂载到容器 `/data`（容器内的 app home / `BILI_DUTY_HOME`）：
+
+- 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进该目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
+- 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
+- 配置 `config.json`、日报 `out/`、判重表 `seen.md`、任务 `tasks/`、私信上下文 `conversations/`、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在这个目录里，容器重建不丢。
+
+**权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
+
+#### 2. 构建并启动
+
+```bash
+docker build -t cc-bili-scroll .
+
+docker run -d --name cc-bili-scroll \
+  --restart unless-stopped \
+  -p 38473:38473 \
+  -v "$PWD/data:/data" \
+  -e BILI_AGENT_API_KEY="你的 Provider API key" \
+  -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
+  -e BILI_PROVIDER_MODEL="your-model-name" \
+  cc-bili-scroll
+```
+
+或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
+
+```bash
+docker compose up -d --build
+```
+
+镜像内置：Node ≥ 22、Python 虚拟环境（`vendor/bilibili-mcp/requirements.txt` + `faster-whisper` + `yt-dlp` + `av<17`）、`ffmpeg`；默认环境变量 `BILI_DUTY_HOME=/data`、`BILI_DAEMON_HOST=0.0.0.0`、`BILI_DAEMON_PORT=38473`、`BILI_DAEMON_ALLOW_REMOTE=1`（非回环绑定开关）。
+
+#### 3. 在内网其他机器上注册 HTTP MCP
+
+本机 HTTP MCP 端点：`http://<docker 宿主机 IP>:38473/mcp`，请求必须带 `Authorization: Bearer <token>`。供内网其他机器上的 Agent 连接时需要该 token，位于宿主机共享目录 `<共享目录>/secrets/local-token`（首次启动 daemon 时生成，权限 0600；也可以在容器内 `cat /data/secrets/local-token` 查看）。
+
+支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
+
+```bash
+claude mcp add --transport http cc-bili-scroll \
+  http://<docker-host-ip>:38473/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+通用 JSON 配置（字段名因客户端而异）：
+
+```json
+{
+  "mcpServers": {
+    "cc-bili-scroll": {
+      "type": "http",
+      "url": "http://<docker-host-ip>:38473/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","cc-bili-scroll","node","/app/bin/cc-bili-scroll.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
+
+#### 4. 安全提示
+
+- HTTP MCP 用 bearer 令牌鉴权，但默认是明文 HTTP：只建议在可信内网使用；需要跨网段/公网时请放在 TLS 反向代理之后（反代需透传 `Authorization` 头）；
+- 不要把 `38473` 端口直接暴露到公网；令牌泄露后在共享目录删除 `secrets/local-token` 并重启容器即可轮换；
+- 镜像不包含任何凭证或 Provider key（`.dockerignore` 已排除运行数据、`.env` 与本地共享目录）。
+
+<a id="install-source-mode"></a>
+### 源码 node 部署（同机 Agent + stdio 桥接）
+
 **两种使用方式（先分清）：**
 
 | 你想做什么 | 需要什么 | 看哪份文档 |
@@ -256,9 +338,9 @@ claude mcp add --scope user --transport stdio cc-bili-scroll -- \
 下面按步骤展开；每一步的完整命令（含 Windows PowerShell）都在对应小节里。
 
 <a id="install-source"></a>
-### 1. 获取代码与 Node 依赖
+#### 1. 获取代码与 Node 依赖
 
-**方式一：从源码安装（推荐，当前可用）**
+**方式一：从源码安装（当前可用）**
 
 ```bash
 git clone https://github.com/Starcrackeriii/CC-bili-scroll.git
@@ -310,7 +392,7 @@ cc-bili-scroll --help                    显示帮助
 也可以在包目录运行 `node selfcheck.mjs` 做独立包预检（检查包元数据/无旧入口 import，并在临时 app home + 回环临时端口上启动一次 daemon、经 MCP SDK 握手、调用 `bili_status` 后优雅停止，不碰真实数据/凭证）。
 
 <a id="install-python"></a>
-### 2. 手动安装 Python / uv 依赖（必读）
+#### 2. 手动安装 Python / uv 依赖（必读）
 
 **`bili_setup` 是只读就绪探针，不会自动安装任何东西。** 早期版本设置页里的
 「装主依赖 / 装转写依赖」安装器没有移植到独立版；请手动创建虚拟环境并安装依赖。
@@ -404,7 +486,7 @@ python -m venv "$env:APP_HOME\.venv"
 所以运行时脚本不需要手动复制；如果 `bili_check` 提示运行脚本缺失，重启一次 daemon 即可重新铺好。
 
 <a id="install-asr"></a>
-### 3. 可选：本地转写（ASR）与视频打包下载依赖
+#### 3. 可选：本地转写（ASR）与视频打包下载依赖
 
 `transcribe` 默认关闭。开启后（配置 `transcribe: true`）需要 `faster-whisper`、`yt-dlp`，
 并把 `av` 钉在 `<17`（`faster-whisper` 1.2.x 需要的参数在 av 17+ 被移除）。推荐 Python 3.12。
@@ -442,7 +524,7 @@ Windows 对应 `.venv\Scripts\python.exe` 或 `.venv-asr\Scripts\python.exe`（�
 已经转过的视频再次调用 `bili_transcribe` / `bili_transcribe_start` 会直接返回已有结果、不重跑。
 
 <a id="install-provider"></a>
-### 4. 用项目根 `.env` 配置 Provider（模型）
+#### 4. 用项目根 `.env` 配置 Provider（模型）
 
 内置 Agent Core（`bili_run_start` 与自动调度/私信回复）通过项目自己的 Provider 调用模型，
 不读取 DSH/Codex/Claude Code 的会话或凭据。首个 Provider 是 **OpenAI-compatible chat-completions API**：
@@ -509,7 +591,7 @@ cc-bili-scroll provider check
 > （`provider_unconfigured`），不会创建任务、也不会消耗当天的窗口额度。不会假装完成或偷偷改用其他模型。
 
 <a id="install-daemon"></a>
-### 5. 启动常驻 daemon
+#### 5. 启动常驻 daemon
 
 最小前台启动（适合先验证配置）：
 
@@ -541,7 +623,7 @@ cc-bili-scroll daemon listening on http://127.0.0.1:38473/mcp
     当前**不提供** Windows Service 安装）
 
 <a id="install-mcp-client"></a>
-### 6. 注册 MCP 客户端（Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等）
+#### 6. 注册 MCP 客户端（Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等）
 
 装好后还需要在你使用的 MCP 客户端里注册标准的 stdio 桥接入口 **`cc-bili-scroll mcp-stdio`**。客户端只连本地桥接，真正在后台运行调度/私信/任务的是 daemon；因此请先把 daemon 跑起来，**不要让客户端直接启动 daemon**。客户端配置里不需要、也不应该写入 `BILI_AGENT_API_KEY` 或 B 站凭证。
 
@@ -575,7 +657,7 @@ codex mcp add cc-bili-scroll -- \
 > 旧版 DSH 插件的安装方式已不再适用；旧 DSH 插件用户请先看下面的「[从旧 DSH 插件迁移](#migrate)」。
 
 <a id="install-login"></a>
-### 7. B 站登录
+#### 7. B 站登录
 
 登录通过 MCP 工具完成（先启动 daemon，再把客户端接到 `cc-bili-scroll mcp-stdio`）：
 
@@ -590,7 +672,7 @@ codex mcp add cc-bili-scroll -- \
 `url` 用 B 站 App 扫码即可。
 
 <a id="install-check"></a>
-### 8. 自检
+#### 8. 自检
 
 daemon 运行后调用 MCP 工具：
 
@@ -600,78 +682,6 @@ daemon 运行后调用 MCP 工具：
 - `bili_check`：逐项检查配置、Python、运行时脚本、B 站登录、Provider；`bili_selfcheck`：在 check 基础上
   附带 daemon 状态与任务存储可读性。
 - `bili_diagnose` / CLI `cc-bili-scroll diagnose`：输出脱敏诊断信息。
-
-<a id="docker"></a>
-## Docker 部署（HTTP MCP，供内网其他机器上的 Agent 使用）
-
-源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、34 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
-
-### 1. 准备宿主机共享文件夹
-
-在宿主机准备一个共享目录（例如 `./data`），挂载到容器 `/data`（容器内的 app home / `BILI_DUTY_HOME`）：
-
-- 如果宿主机上已经有登录凭证，把 `bili_credential.json` 放进该目录（与源码部署/旧目录里的同一文件）——daemon 启动后直接读取它，不需要重新扫码；
-- 没有凭证也可以先启动，之后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证会写回共享目录的 `bili_credential.json`；
-- 配置 `config.json`、日报 `out/`、判重表 `seen.md`、任务 `tasks/`、私信上下文 `conversations/`、本地令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都会落在这个目录里，容器重建不丢。
-
-**权限**：容器默认以 `node`（uid 1000）运行。如果共享目录/凭证属于宿主机其他 uid，或 `bili_credential.json` 是 600 且属主不同，启动时加 `--user "$(id -u):$(id -g)"`，或把共享目录改归 uid 1000 所有（`chown -R 1000:1000 ./data`）。入口脚本检测到 `/data` 不可写会给出明确提示。
-
-### 2. 构建并启动
-
-```bash
-docker build -t cc-bili-scroll .
-
-docker run -d --name cc-bili-scroll \
-  --restart unless-stopped \
-  -p 38473:38473 \
-  -v "$PWD/data:/data" \
-  -e BILI_AGENT_API_KEY="你的 Provider API key" \
-  -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
-  -e BILI_PROVIDER_MODEL="your-model-name" \
-  cc-bili-scroll
-```
-
-或使用仓库根目录的 `docker-compose.yml`（把 Provider 配置写在仓库根 `.env`，或改用 `./data/.env`）：
-
-```bash
-docker compose up -d --build
-```
-
-镜像内置：Node ≥ 22、Python 虚拟环境（`vendor/bilibili-mcp/requirements.txt` + `faster-whisper` + `yt-dlp` + `av<17`）、`ffmpeg`；默认环境变量 `BILI_DUTY_HOME=/data`、`BILI_DAEMON_HOST=0.0.0.0`、`BILI_DAEMON_PORT=38473`、`BILI_DAEMON_ALLOW_REMOTE=1`（非回环绑定开关）。
-
-### 3. 在内网其他机器上注册 HTTP MCP
-
-本机 HTTP MCP 端点：`http://<docker 宿主机 IP>:38473/mcp`，请求必须带 `Authorization: Bearer <token>`。供内网其他机器上的 Agent 连接时需要该 token，位于宿主机共享目录 `<共享目录>/secrets/local-token`（首次启动 daemon 时生成，权限 0600；也可以在容器内 `cat /data/secrets/local-token` 查看）。
-
-支持 Streamable HTTP 的 MCP 客户端示例（Claude Code）：
-
-```bash
-claude mcp add --transport http cc-bili-scroll \
-  http://<docker-host-ip>:38473/mcp \
-  --header "Authorization: Bearer <token>"
-```
-
-通用 JSON 配置（字段名因客户端而异）：
-
-```json
-{
-  "mcpServers": {
-    "cc-bili-scroll": {
-      "type": "http",
-      "url": "http://<docker-host-ip>:38473/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
-    }
-  }
-}
-```
-
-仍只支持 stdio 的客户端也可以在容器内走桥接：`command: docker`、`args: ["exec","-i","cc-bili-scroll","node","/app/bin/cc-bili-scroll.mjs","mcp-stdio"]`（桥接连接容器内回环 daemon，行为与源码部署一致）。
-
-### 4. 安全提示
-
-- HTTP MCP 用 bearer 令牌鉴权，但默认是明文 HTTP：只建议在可信内网使用；需要跨网段/公网时请放在 TLS 反向代理之后（反代需透传 `Authorization` 头）；
-- 不要把 `38473` 端口直接暴露到公网；令牌泄露后在共享目录删除 `secrets/local-token` 并重启容器即可轮换；
-- 镜像不包含任何凭证或 Provider key（`.dockerignore` 已排除运行数据、`.env` 与本地共享目录）。
 
 <a id="config"></a>
 ## 配置与 app home
