@@ -1120,6 +1120,53 @@ async def bili_user_info(uid: int) -> str:
     }, ensure_ascii=False)
 
 
+# ========== Tool 17a: 搜索用户 / UP 主 ==========
+
+@tool()
+async def bili_search_user(keyword: str, num: int = 10) -> str:
+    """
+    按关键词搜索 B站用户（UP 主）。
+
+    Args:
+        keyword: 搜索关键词（UP 名或相关自然语言）
+        num: 返回条数（默认 10，最多 30）
+
+    Returns:
+        JSON：{"ok": true, "keyword": "...", "count": N, "users": [{uid, name, sign, fans, videos, level, is_upuser, face}]}
+    """
+    kw = str(keyword or "").strip()
+    if not kw:
+        return json.dumps({"ok": False, "error": "keyword is required"}, ensure_ascii=False)
+    limit = max(1, min(int(num or 10), 30))
+    try:
+        result = await search.search_by_type(
+            keyword=kw,
+            search_type=search.SearchObjectType.USER,
+            page=1,
+            page_size=limit,
+        )
+        users = []
+        for it in (result.get("result") or [])[:limit]:
+            if not isinstance(it, dict):
+                continue
+            uid = int(it.get("mid", 0) or 0)
+            if uid <= 0:
+                continue
+            users.append({
+                "uid": uid,
+                "name": str(it.get("uname", "") or ""),
+                "sign": str(it.get("usign", "") or "")[:200],
+                "fans": int(it.get("fans", 0) or 0),
+                "videos": int(it.get("videos", 0) or 0),
+                "level": int(it.get("level", 0) or 0),
+                "is_upuser": bool(it.get("is_upuser")),
+                "face": str(it.get("upic", "") or ""),
+            })
+        return json.dumps({"ok": True, "keyword": kw, "count": len(users), "users": users}, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"ok": False, "error": f"搜索用户失败：{e}"[:200]}, ensure_ascii=False)
+
+
 # ========== Tool 17b: 当前账号的关注列表 ==========
 
 @tool()

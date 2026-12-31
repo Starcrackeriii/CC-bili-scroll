@@ -41,6 +41,7 @@ const ALL_TOOL_NAMES = [
   'bili_memory_rollback',
   'bili_memory_export',
   'bili_memory_reflect',
+  'bili_query_up',
   'bili_tool_router',
 ]
 
@@ -285,6 +286,7 @@ function validArgs(f) {
     bili_memory_rollback: { snapshot: f.snapshotName },
     bili_memory_export: {},
     bili_memory_reflect: { dry_run: true },
+    bili_query_up: { uid: 12345 },
     bili_tool_router: { action: 'list_groups' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
@@ -414,6 +416,7 @@ test('missing services return structured service_unavailable errors instead of t
     bili_memory_rollback: { snapshot: 'test.json' },
     bili_memory_export: {},
     bili_memory_reflect: {},
+    bili_query_up: { uid: 12345 },
     bili_tool_router: {},
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },

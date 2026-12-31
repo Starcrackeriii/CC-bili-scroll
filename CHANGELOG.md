@@ -1,5 +1,7 @@
 ## 未发布
 
+**新增 UP 主查询与候选视频**：新增 `lib/up-query.mjs` 与 MCP 工具 `bili_query_up`（支持 `uid` 或自然语言 `query`；`bili_search_user`/`bili_user_info`/`bili_user_videos` 核心工具加入白名单）。默认返回综合播放量（log 归一化，65%）与时效性（180 天半衰期，35%）排序的前几个候选视频，带 `candidate_score` / `score_parts` / 备选 UP 列表；值班轮与私信只读工具同步加入 `bili_query_up`，路由新增 `user` 分组。工具总数 50 → 51。
+
 **私信轮询周期支持缩短到 15 秒**：`dmWatchMinutes` 下限从 1 分钟放宽到 0.25 分钟（15 秒），支持小数（如 0.5 = 30 秒）；定时器/冷却/配置钳制与测试同步更新（默认仍 1 分钟，过短可能触发 B站频控）。
 
 **私信回复轮增加只读查询工具**：`dmToolsForRun` 在主人 UID 已核验的前提下，除固定收件人的 `bili_send_message` 外，新增只读 `bili_search` / `bili_video_info` / `bili_comments` / `bili_subtitle` / `bili_danmaku` / `bili_cover` / `bili_frames` 与 `memory_search`（执行时按当前配置再次校验主人身份与 `dmMode`，fail-closed）；仍不包含公开评论、任意收件人私信、下载等写工具。更新 DM prompt 说明、测试与 README。

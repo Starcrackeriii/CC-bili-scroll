@@ -14,7 +14,7 @@ const OWNER_UID = 700
 const OTHER_UID = 999
 const SECRET_DM_TEXT = 'SECRET-DM-TOKEN 主人的私信正文'
 const DM_READ_TOOLS = ['bili_search', 'bili_video_info', 'bili_comments', 'bili_subtitle', 'bili_danmaku', 'bili_cover', 'bili_frames']
-const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS]
+const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS, 'bili_query_up']
 
 const baseConfig = {
   keywords: [], perDay: 5, manualMax: 3, reportLevel: 'full',
