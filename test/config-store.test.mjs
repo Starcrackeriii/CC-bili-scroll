@@ -64,6 +64,8 @@ const EXPECTED_DEFAULTS = {
   runTimeoutMinutes: 20,
   agentMaxTurns: 40,
   agentMaxToolCalls: 80,
+  memoryEnabled: false,
+  memoryBudgetTokens: 1500,
 }
 
 test('DEFAULT_CONFIG 包含全部用户选项和独立版新增字段', () => {

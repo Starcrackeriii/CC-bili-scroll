@@ -36,6 +36,7 @@ import { ensureCharter, ensureHomeFiles } from '../lib/state.mjs'
 import { defaultMemoryDir, ensureMemoryLayout, migrateLegacyMemoryLayout, personaDirOf } from '../lib/memory-layout.mjs'
 import { createBilibiliCore } from '../lib/bilibili-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
+import { createMemoryStore } from '../lib/memory-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 import { createConversationStore } from '../lib/conversation-store.mjs'
 import { createHistoryService } from '../lib/history-service.mjs'
@@ -1073,6 +1074,7 @@ export async function startDaemon(options = {}) {
     // 4. 共享存储与服务。
     const clock = typeof opts.clock === 'function' ? opts.clock : (opts.clock ?? Date.now)
     const stateStore = opts.stateStore ?? createStateStore({ appHome: home, memoryDir, clock })
+    const memoryStore = opts.memoryStore ?? createMemoryStore({ appHome: home, memoryDir })
     const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, memoryDir, clock })
     const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, memoryDir, clock })
 
@@ -1194,6 +1196,7 @@ export async function startDaemon(options = {}) {
             return false
           }
         },
+        memoryStore,
         ...(hasCharter ? { charterPath: charterFile } : {}),
       })
     }
@@ -1219,6 +1222,7 @@ export async function startDaemon(options = {}) {
         clock,
         timers: opts.timers ?? null,
         lock: automationLock,
+        memoryStore,
       }
       automationService = typeof opts.automationServiceFactory === 'function'
         ? await opts.automationServiceFactory(automationDeps)
@@ -1310,6 +1314,7 @@ export async function startDaemon(options = {}) {
       diagnostics,
       updater,
       appHome: home,
+      memoryDir,
       cancelTask,
       agentCore: realAgentCore,
       startManualDuty,
@@ -1425,6 +1430,7 @@ export async function startDaemon(options = {}) {
     Object.defineProperties(result, {
       configStore: { value: configStore, enumerable: false },
       stateStore: { value: stateStore, enumerable: false },
+      memoryStore: { value: memoryStore, enumerable: false },
       taskStore: { value: taskStore, enumerable: false },
       conversationStore: { value: conversationStore, enumerable: false },
       historyService: { value: historyService, enumerable: false },

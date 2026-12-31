@@ -9,6 +9,7 @@ import { clampConfigPatch, DEFAULT_CONFIG, normalizeConfig } from '../lib/config
 import { createHistoryService } from '../lib/history-service.mjs'
 import { createToolDefinitions, REQUIRED_TOOL_NAMES } from '../lib/mcp-tool-definitions.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
+import { createMemoryStore } from '../lib/memory-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 
 const BV_A = 'BV1' + 'a'.repeat(9)
@@ -25,6 +26,15 @@ const ALL_TOOL_NAMES = [
   'bili_transcribe_result',
   'bili_download_pack_start',
   'bili_download_pack_result',
+  'bili_memory_search',
+  'bili_memory_get',
+  'bili_memory_profile',
+  'bili_memory_stats',
+  'bili_memory_candidates',
+  'bili_memory_remember',
+  'bili_memory_feedback',
+  'bili_memory_review',
+  'bili_memory_forget',
 ]
 
 const OPEN_CONFIG = {
@@ -205,10 +215,17 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
     ...overrides,
   }
 
+  const memoryStore = createMemoryStore({ appHome, memoryDir: typeof overrides?.memoryDir === 'string' ? overrides.memoryDir : undefined })
+  const memorySeed = memoryStore.remember({ type: 'semantic', content: 'seed memory for tool tests', tags: ['test'] })
+  const candidateSeed = memoryStore.remember({ type: 'procedural', content: 'seed candidate skill', tags: ['test'] })
+
   const defs = createToolDefinitions(services)
   const tools = Object.fromEntries(defs.map((def) => [def.name, def]))
   return {
     appHome,
+    memoryStore,
+    memoryId: memorySeed.item.id,
+    candidateId: candidateSeed.item.id,
     cfg: () => ({ ...cfg }),
     setConfig(patch) { Object.assign(cfg, patch) },
     services,
@@ -244,6 +261,15 @@ function validArgs(f) {
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
     bili_download_pack_start: { bvid: BV_A },
     bili_download_pack_result: { job_id: 'pk123456-abcd' },
+    bili_memory_search: { query: 'seed' },
+    bili_memory_get: { id: f.memoryId },
+    bili_memory_profile: {},
+    bili_memory_stats: {},
+    bili_memory_candidates: {},
+    bili_memory_remember: { type: 'user', content: '主人喜欢简洁的日报' },
+    bili_memory_feedback: { id: f.memoryId, signal: 'useful' },
+    bili_memory_review: { id: f.candidateId, decision: 'approve' },
+    bili_memory_forget: { id: f.memoryId },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
     bili_send_image: { bvid: BV_A },
@@ -357,6 +383,15 @@ test('missing services return structured service_unavailable errors instead of t
     bili_transcribe_result: { job_id: 'tj123456-abcd' },
     bili_download_pack_start: { bvid: BV_A },
     bili_download_pack_result: { job_id: 'pk123456-abcd' },
+    bili_memory_search: {},
+    bili_memory_get: { id: 'mem_seed000001' },
+    bili_memory_profile: {},
+    bili_memory_stats: {},
+    bili_memory_candidates: {},
+    bili_memory_remember: { type: 'semantic', content: 'x' },
+    bili_memory_feedback: { id: 'mem_seed000001', signal: 'useful' },
+    bili_memory_review: { id: 'mem_seed000001', decision: 'approve' },
+    bili_memory_forget: { id: 'mem_seed000001' },
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
     bili_send_image: { bvid: BV_A },

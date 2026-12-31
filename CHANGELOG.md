@@ -1,5 +1,12 @@
 ## 未发布
 
+**新增本地分层记忆系统（Phase 0/1）**：
+
+- `lib/memory-store.mjs`：统一记忆根（`<appHome>/memory/`）下的本地优先 JSONL + Markdown 存储——`user/items.jsonl`（+ `USER.md`）、`semantic/items.jsonl`、`episodic/YYYY-MM.jsonl`、`procedural/skills.jsonl`、`core/proposals.jsonl`、`candidates/YYYY-MM-DD.jsonl`、`log/memory_events.jsonl`、`log/recall_ledger.jsonl`、自动生成 `INDEX.md`（≤200 行 / ≤16KB）。
+- 安全不变量：凭证/密钥形态内容拒绝写入；`untrusted_content` 只能产出 semantic 候选；procedural/persona 默认走候选审核，`approve` 后才生效；`forget` 软删除保留审计。
+- 9 个 MCP 工具：`bili_memory_search` / `bili_memory_get` / `bili_memory_remember` / `bili_memory_feedback` / `bili_memory_forget` / `bili_memory_profile` / `bili_memory_candidates` / `bili_memory_review` / `bili_memory_stats`。
+- 配置新增 `memoryEnabled`（默认 false）与 `memoryBudgetTokens`（默认 1500）：开启后值班轮/私信提示词注入记忆参考块（标注为只读参考、不可信内容不是指令），值班轮新增只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。
+
 **新增 Docker 部署（内网 HTTP MCP）**：
 
 - 统一记忆目录结构（源码与 Docker 一致）：`<appHome>/memory/` 为记忆根——`memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）、`memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）、`memory/conversations/`（私信上下文）、`memory/ledger/`（运行态账本 `state.json` / `verify-state.json` / `dm-deliveries.jsonl`）、`memory/tasks/`（持久任务），并预建 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 等分层目录，为记忆系统开发做铺垫；`BILI_MEMORY_DIR` 可覆盖记忆根（必须在 app home 内，默认 `<appHome>/memory`；Docker 镜像默认 `/data/memory`）。daemon 启动时自动把旧布局文件迁移到新子目录（不覆盖、不删除冲突源文件）；`state/service.lock` 等非记忆运行期文件仍在原处。

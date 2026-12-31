@@ -50,13 +50,14 @@
 | **内容阅读** | B站字幕、热门评论、弹幕、封面、故事板画面帧（单次 1–6 帧，480×270）、多模态图片附件 | `bili_subtitle`、`bili_comments`、`bili_danmaku`、`bili_cover`、`bili_frames` |
 | **本地音频转写（ASR）** | faster-whisper 本地转写，非阻塞任务、可轮询、可跨轮/重启取回 | `bili_transcribe_start`、`bili_transcribe_result`（`transcribe=true`） |
 | **视频打包下载（video-pack）** | 原视频 + 原音轨 + 每 2 秒画面帧 + contact sheet + 本地转写 + B站字幕 + 时间线 / 元数据 / README | `bili_download_pack_start`、`bili_download_pack_result` |
+| **长期记忆系统** | 本地优先 JSONL + Markdown 索引：主人偏好/语义知识/情景事件/技能候选/人格提案；密钥拒绝、untrusted 只入候选、检索账本、遗忘与审核；`memoryEnabled=true` 时注入值班/私信上下文并记录情景事件 | `bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats` |
 | **自动刷与峰谷调度** | 工作日中午 / 夜间谷时 + 周末全天；每日配额；失败重试；持久任务；手动轮 | `peakValley`、`noon`、`night`、`perDay`、`bili_run_start` |
 | **日报与归档** | `out/<日期>.md` 日报（full / brief / off）、`seen.md` 判重表、`digest/<月份>.md` 月归档 | `bili_report_get`、`bili_watched_list` |
 | **评论与安全闸门** | 默认关闭；每轮/每日额度、幂等去重、语感闸门、发出后约 90 秒复核 | `bili_reply`、`bili_verify` |
 | **私信与主人聊天** | 仅响应账号主人；每日配额/去重；最近 20 条上下文；文字私信 + 封面图片私信 | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
 | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **内置 Agent Core 与 Provider** | OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只来自环境变量 / `.env` | `providerBaseUrl`、`providerModel`、`providerSupportsImages` |
-| **MCP 服务** | 34 个 MCP 工具；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon` |
+| **MCP 服务** | 43 个 MCP 工具；stdio 桥接 + HTTP MCP（默认回环；显式开启后可供内网 HTTP 客户端连接，bearer 令牌鉴权） | `cc-bili-scroll mcp-stdio`、`cc-bili-scroll daemon` |
 | **通用 Agent 客户端** | Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
 | **平台与部署** | Linux / Windows 源码部署、Docker 部署；常驻服务分别提供 systemd 用户服务 / 任务计划程序文档；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md)、[Docker 部署](#docker) |
 | **配置、诊断与迁移** | 配置读写/校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`migrate` |
@@ -107,6 +108,16 @@
 - 慢活（下载 + 抽帧 + 转写）放在独立后台进程 `pack.py`，`start` 立即返回 `job_id`，用 `result` 轮询；
 - 支持参数：`bvid`、`out_dir`（默认 MCP 服务工作目录，建议传当前工作区绝对路径）、`lang`（转写语言，默认 `auto`）、`overwrite`；
 - 依赖：Python 环境里有 `yt-dlp`、PATH 里有 `ffmpeg` / `ffprobe`；`faster-whisper` 没装也能下载打包，只是不生成 transcript。
+
+### 长期记忆系统（Phase 0/1）
+
+本地优先、可检查、可回滚的分层记忆基础（目录见「[配置与 app home](#config)」的 `memory/`）：
+
+- **分层存储**：`memory/user/items.jsonl`（主人明确偏好，生成 `USER.md`）、`memory/semantic/items.jsonl`（知识）、`memory/episodic/YYYY-MM.jsonl`（情景事件）、`memory/procedural/skills.jsonl`（技能）、`memory/core/proposals.jsonl`（人格提案）、`memory/candidates/`（候选审核区）；`memory/INDEX.md` 自动生成精简索引（≤200 行 / ≤16KB）。
+- **写入安全**：凭证/密钥形态内容拒绝写入；`untrusted_content`（视频/字幕/评论等）只能生成 `semantic` 候选，不能直接成为主人/技能/人格记忆；`procedural`/`persona` 默认进候选审核区，经 `bili_memory_review` 批准后才生效。
+- **检索与反馈**：`bili_memory_search` 支持关键词 / CJK 二元组 + 类型 / 标签 / BV 过滤；`bili_memory_get`、`bili_memory_feedback`、`bili_memory_forget` 维护访问计数、置信度/重要度与审计日志；所有检索/反馈写入 `memory/log/recall_ledger.jsonl`，变更写入 `memory/log/memory_events.jsonl`。
+- **运行集成**（配置 `memoryEnabled=true`，默认 `false`）：值班轮/私信回复会把记忆参考块注入提示词（标注为只读参考，不可信内容不能当指令），值班轮给只读 `memory_search` 窄口工具；值班轮/评论复核结束自动记录情景事件。`memoryBudgetTokens`（默认 1500）控制注入预算。
+- 后续阶段（设计文档 Phase 2–4）：自动反思/整合、语义/技能抽取与评测、人格慢速演化、导出/快照回滚与更多主人控制面。
 
 ### 日报与归档
 
@@ -166,6 +177,7 @@
 
 | 类型 | 模块 | 相对原项目的新增 / 改进内容 | 入口 / 工具 |
 |---|---|---|---|
+| **新增** | **长期记忆系统（Phase 0/1）** | 统一 `memory/` 下的本地优先分层记忆：user/semantic/episodic/procedural/persona + candidates 审核区 + `INDEX.md`/`USER.md` + 审计/召回账本；凭证拒绝写入、untrusted 内容只能进 semantic 候选、技能/人格默认候选审核；`memoryEnabled=true` 时注入值班/私信上下文并记录值班轮/评论复核情景事件；9 个 `bili_memory_*` MCP 工具 | `bili_memory_*`、`memoryEnabled`、`memoryBudgetTokens` |
 | **新增** | **视频打包下载（video-pack）** | 原项目没有的下载打包能力：用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件），把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线、元数据与 README；画面、音频、文本按时间轴对齐，结构化程度高，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不再绑定 DSH 会话/模型；通过 stdio 桥接可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 MCP 客户端；客户端断开不影响后台调度 | `cc-bili-scroll mcp-stdio` |
 | **新增** | **独立常驻 daemon** | 自己拥有调度器、私信监听、内置 Agent Core、状态/任务存储，并在回环地址提供 MCP HTTP 端点（bearer 令牌鉴权） | `cc-bili-scroll daemon` |
@@ -182,13 +194,14 @@
 <a id="tools"></a>
 ## MCP 工具一览
 
-当前 34 个工具（完整 schema 以客户端 `tools/list` 为准）：
+当前 43 个工具（完整 schema 以客户端 `tools/list` 为准）：
 
 - **账号/登录**：`bili_whoami`、`bili_login_start`、`bili_login_poll`
 - **只读内容**：`bili_search`、`bili_subtitle`、`bili_comments`、`bili_video_info`、`bili_danmaku`、
   `bili_cover`、`bili_frames`、`bili_fav_folders`
 - **本地转写**：`bili_transcribe_start`、`bili_transcribe_result`（需 `transcribe=true` 且安装 ASR 依赖）
 - **视频打包下载**：`bili_download_pack_start`、`bili_download_pack_result`（标准 video-pack，见上文）
+- **长期记忆**：`bili_memory_search`、`bili_memory_get`、`bili_memory_remember`、`bili_memory_feedback`、`bili_memory_forget`、`bili_memory_profile`、`bili_memory_candidates`、`bili_memory_review`、`bili_memory_stats`
 - **受闸门写操作**：`bili_reply`、`bili_send_message`、`bili_send_image`（视频封面图片私信，收件人固定）、`bili_fav_today`
 - **整轮任务**：`bili_run_start`、`bili_task_status`、`bili_task_cancel`
 - **历史/报告**：`bili_report_get`、`bili_watched_list`、`bili_dm_context_clear`
@@ -212,7 +225,7 @@
 <a id="docker"></a>
 ### Docker 部署（推荐 · 内网 HTTP MCP，供内网其他机器上的 Agent 使用）
 
-源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、34 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
+源码 node 部署（同机 Agent + stdio 桥接）与 Docker 部署（宿主机共享文件夹放凭证/数据，内网其他机器上的 Agent 通过 HTTP MCP 连接）使用**同一套代码、目录结构与功能**（daemon、43 个 MCP 工具、调度、日报、私信、本地转写、video-pack 下载等），互不影响；不使用 Docker 时默认行为与原来完全一致（只监听回环地址 + stdio 桥接）。
 
 #### 1. 准备宿主机共享文件夹
 
@@ -234,7 +247,7 @@
 │   ├── conversations/         # 私信上下文记忆（按主人隔离的 JSON）
 │   ├── ledger/                # 运行态账本：state.json / verify-state.json / dm-deliveries.jsonl
 │   ├── tasks/                 # 持久化任务记录（<task-id>.json）
-│   ├── INDEX.md / MEMORY.md   # 记忆系统预留（后续阶段生成）
+│   ├── INDEX.md               # 自动生成的精简记忆索引；user/USER.md 为主人可读摘要
 │   └── core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
 │                              # 分层学习记忆预留目录（见记忆系统设计文档）
 ├── bili_credential.json       # B 站登录凭证（宿主机已有可直接放进来；没有则扫码登录后写回）
@@ -736,6 +749,7 @@ daemon 运行后调用 MCP 工具：
 - 人设：`personaPrompt`（直接文本）、`personaSource`（显式指定的单个文件或目录；目录只读其中的 `AGENTS.md`，截断后注入；不会暴露成模型文件工具）
 - 互动/投递：`autoComment`（默认 `false`）、`mentionName`（默认空）、`commentPerRound`、`commentLength`、`replyToComments`（默认 `false`）、`replyPerRound`、`dmMode`（`off` / `only` / `both`，默认 `only`）、`dmUid`、`dmOwnerUid`、`dmWatch`、`dmWatchMinutes`、`dmReplyPerDay`、`favFolderId`
 - 转写：`transcribe`（默认 `false`）、`asrModel`
+- 记忆系统：`memoryEnabled`（默认 `false`，开启值班/私信记忆注入与情景事件捕获）、`memoryBudgetTokens`（记忆注入预算，默认 1500，范围 200–8000）
 - 运行时/Provider：`pythonPath`、`providerBaseUrl`、`providerModel`、`providerSupportsImages`（模型支持图片输入时设为 `true`，封面/画面帧会附给值班模型，例如 `deepseek-flash`）、`allowInsecureLocalProvider`
 
 读取/更新配置请用 MCP `bili_config_get` / `bili_config_update`（只接受默认配置里的文档化字段；
@@ -767,8 +781,17 @@ app home（默认位置见「[手动安装 Python 依赖](#install-python)」）
     ledger/verify-state.json  # 评论复核账本（按需生成）
     ledger/dm-deliveries.jsonl # 私信投递账本（旧版/按需）
     tasks/<task-id>.json      # 持久化任务记录与状态
+    user/items.jsonl            # 主人记忆（+ user/USER.md 可读摘要）
+    semantic/items.jsonl        # 语义知识
+    episodic/YYYY-MM.jsonl      # 情景事件
+    procedural/skills.jsonl     # 技能/程序性记忆（默认候选审核）
+    core/proposals.jsonl        # 人格提案（候选）
+    candidates/YYYY-MM-DD.jsonl # 候选审核区
+    INDEX.md                    # 自动生成的精简索引（≤200 行 / ≤16KB）
+    log/memory_events.jsonl     # 审计日志
+    log/recall_ledger.jsonl     # 召回/反馈账本
     core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-                              # 分层学习记忆预留目录（见 docs/superpowers/specs 记忆系统设计）
+                              # 分层学习记忆目录（见 docs/superpowers/specs 记忆系统设计）
   .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
 ```
 
