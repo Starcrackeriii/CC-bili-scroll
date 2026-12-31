@@ -14,7 +14,7 @@ const OWNER_UID = 700
 const OTHER_UID = 999
 const SECRET_DM_TEXT = 'SECRET-DM-TOKEN 主人的私信正文'
 const DM_READ_TOOLS = ['bili_search', 'bili_video_info', 'bili_comments', 'bili_subtitle', 'bili_danmaku', 'bili_cover', 'bili_frames']
-const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS, 'bili_query_up']
+const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS, 'bili_query_up', 'bili_follow_up']
 
 const baseConfig = {
   keywords: [], perDay: 5, manualMax: 3, reportLevel: 'full',
@@ -746,5 +746,26 @@ test('DM read-only tools call B站 core and fail closed when owner gate is off',
     // 配置改成 dmMode=off 后，下一次调用应 fail-closed
     f.configState.cfg = { ...f.configState.cfg, dmMode: 'off' }
     await assert.rejects(() => search.execute(clean), /disabled/)
+  } finally { f.cleanup() }
+})
+
+
+test('DM tool registry includes bili_follow_up with owner-gated execute', async () => {
+  const f = makeFixture({ cfg: dmCfg({ dmUid: OWNER_UID }) })
+  try {
+    const tools = f.duty.dmToolsForRun(OWNER_UID, dmCfg({ dmUid: OWNER_UID }))
+    const tool = tools.find((x) => x.name === 'bili_follow_up')
+    assert.ok(tool)
+    const q = tool.validate({ query: '关注一下 UP主何同学', unfollow: false })
+    assert.equal(q.query, '关注一下 UP主何同学')
+    assert.equal(q.unfollow, false)
+    assert.throws(() => tool.validate({ uid: 1, query: 'x' }), /exactly one/)
+    const clean = tool.validate({ uid: 163637592, unfollow: false })
+    await tool.execute(clean)
+    assert.ok(f.biliCalls.some((c) => c.name === 'bili_follow_user'))
+    const followCall = f.biliCalls.find((c) => c.name === 'bili_follow_user')
+    assert.equal(followCall.args.action, 'follow')
+    f.configState.cfg = { ...f.configState.cfg, dmMode: 'off' }
+    await assert.rejects(() => tool.execute(clean), /disabled/)
   } finally { f.cleanup() }
 })
