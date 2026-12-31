@@ -4,9 +4,9 @@
 
 <p><strong>让 AI 每天替你刷一轮 B站：读字幕挑出值得看的视频，写一份说人话的日报，按需评论 / 私信你。</strong></p>
 
-<p>独立 MCP 服务 + 常驻 daemon · 不依赖 DSH 生态 · 可部署于 Claude Code / Codex / OpenCode / Pi Agent / WorkBuddy / DSH 等通用 Agent · Linux / Windows 通用</p>
+<p>独立 MCP 服务 + 常驻 daemon · 通用 MCP 客户端接入 · Linux / Windows 通用</p>
 
-<p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：可部署于各种通用 Agent（Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等），并带来多项改进与功能增强。</p>
+<p>本项目脱胎于 <a href="https://github.com/c1overzz/dsh-bili-scroll">c1overzz/dsh-bili-scroll</a>（原 DSH 插件「刷B站」），<strong>不再依赖 DSH 生态</strong>：可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent，并带来多项改进与功能增强。</p>
 
 <p>
   <a href="https://github.com/Starcrackeriii/CC-bili-scroll/releases"><img alt="version" src="https://img.shields.io/badge/version-2.5.0-D94E28?style=flat-square"></a>
