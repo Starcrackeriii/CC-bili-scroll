@@ -40,6 +40,7 @@ const ALL_TOOL_NAMES = [
   'bili_memory_snapshots',
   'bili_memory_rollback',
   'bili_memory_export',
+  'bili_tool_router',
 ]
 
 const OPEN_CONFIG = {
@@ -282,6 +283,7 @@ function validArgs(f) {
     bili_memory_snapshots: {},
     bili_memory_rollback: { snapshot: f.snapshotName },
     bili_memory_export: {},
+    bili_tool_router: { action: 'list_groups' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
     bili_send_image: { bvid: BV_A },
@@ -409,6 +411,7 @@ test('missing services return structured service_unavailable errors instead of t
     bili_memory_snapshots: {},
     bili_memory_rollback: { snapshot: 'test.json' },
     bili_memory_export: {},
+    bili_tool_router: {},
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
     bili_send_image: { bvid: BV_A },
@@ -434,9 +437,9 @@ test('missing services return structured service_unavailable errors instead of t
     const result = await tools[name].handler(args[name])
     assert.ok(Array.isArray(result.content), name)
     assert.equal(typeof result.isError, 'boolean', name)
-    if (name === 'bili_status') {
-      assert.equal(result.isError, false)
-      assert.equal(result.structuredContent.ok, true)
+    if (name === 'bili_status' || name === 'bili_tool_router') {
+      assert.equal(result.isError, false, name)
+      assert.equal(result.structuredContent.ok, true, name)
     } else {
       assert.equal(result.isError, true, `${name} should fail closed`)
       assert.equal(result.structuredContent.ok, false, name)
@@ -1910,4 +1913,70 @@ test('management tools report service_unavailable when diagnostics methods are m
     assert.equal(res.isError, true, name)
     assert.equal(res.structuredContent.error.code, 'service_unavailable', name)
   }
+})
+
+
+// ───────────────────────── tool router (grouping / orchestration) ─────────────────────────
+
+test('bili_tool_router: groups cover every registered tool exactly once', async (t) => {
+  const f = makeFixture(t)
+  const res = await f.call('bili_tool_router', { action: 'list_groups' })
+  assert.equal(res.isError, false)
+  const groups = res.structuredContent.groups
+  assert.ok(Array.isArray(groups) && groups.length >= 8)
+  const names = groups.flatMap((g) => g.tools)
+  assert.equal(new Set(names).size, names.length, 'no tool in two groups')
+  assert.equal(names.includes('bili_tool_router'), false)
+  const expected = f.defs.map((d) => d.name).filter((n) => n !== 'bili_tool_router').sort()
+  assert.deepEqual([...names].sort(), expected)
+  const memory = groups.find((g) => g.group === 'memory')
+  assert.equal(memory.count, 14)
+  assert.ok(memory.tools.includes('bili_memory_search'))
+})
+
+test('bili_tool_router: list_tools / describe return grouped catalog and schema', async (t) => {
+  const f = makeFixture(t)
+  const listed = await f.call('bili_tool_router', { action: 'list_tools', group: 'memory' })
+  assert.equal(listed.isError, false)
+  assert.equal(listed.structuredContent.group, 'memory')
+  assert.equal(listed.structuredContent.count, 14)
+  assert.ok(listed.structuredContent.tools.every((x) => x.group === 'memory' && x.name.startsWith('bili_memory_')))
+
+  const described = await f.call('bili_tool_router', { action: 'describe', tool: 'bili_memory_search' })
+  assert.equal(described.isError, false)
+  assert.equal(described.structuredContent.tool.name, 'bili_memory_search')
+  assert.equal(described.structuredContent.tool.group, 'memory')
+  assert.equal(described.structuredContent.tool.inputSchema.type, 'object')
+  assert.ok(described.structuredContent.tool.inputSchema.properties.query)
+})
+
+test('bili_tool_router: call dispatches to the real handler with identical validation', async (t) => {
+  const f = makeFixture(t)
+  const stats = await f.call('bili_tool_router', { action: 'call', group: 'memory', tool: 'bili_memory_stats', args: {} })
+  assert.equal(stats.isError, false)
+  assert.equal(stats.structuredContent.ok, true)
+  assert.equal(stats.structuredContent.counts.semantic.active, 1)
+
+  // 省略 action 且只给 tool → 默认 call
+  const search = await f.call('bili_tool_router', { tool: 'bili_memory_search', args: { query: 'seed' } })
+  assert.equal(search.isError, false)
+  assert.ok(search.structuredContent.count >= 1)
+
+  // 目标工具自己的参数校验与错误格式完全保留
+  const bad = await f.call('bili_tool_router', { action: 'call', tool: 'bili_memory_get', args: { id: 'not-valid' } })
+  assert.equal(bad.isError, true)
+  assert.equal(bad.structuredContent.error.code, 'invalid_input')
+
+  // 分组约束 / 未知工具 / 禁止递归调用 router
+  const wrongGroup = await f.call('bili_tool_router', { action: 'call', group: 'content', tool: 'bili_memory_stats', args: {} })
+  assert.equal(wrongGroup.isError, true)
+  assert.equal(wrongGroup.structuredContent.error.code, 'invalid_input')
+  for (const tool of ['nope', 'bili_tool_router']) {
+    const res = await f.call('bili_tool_router', { action: 'call', tool, args: {} })
+    assert.equal(res.isError, true, tool)
+    assert.equal(res.structuredContent.error.code, 'invalid_input', tool)
+  }
+  const badDescribe = await f.call('bili_tool_router', { action: 'describe' })
+  assert.equal(badDescribe.isError, true)
+  assert.equal(badDescribe.structuredContent.error.code, 'invalid_input')
 })

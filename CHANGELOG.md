@@ -1,5 +1,7 @@
 ## 未发布
 
+**新增 MCP 工具路由 `bili_tool_router`（工具分组 / 调用编排）**：保留全部原有工具独立注册与行为不变，额外提供按 `account/content/media/actions/tasks/history/memory/system` 分组的 `list_groups` / `list_tools` / `describe` / `call` 统一入口；`call` 直接复用目标工具 handler（参数校验、权限与返回格式完全一致），禁止递归调用 router。工具总数 48 → 49。
+
 **新增本地分层记忆系统（Phase 0/1）**：
 
 - `lib/memory-store.mjs`：统一记忆根（`<appHome>/memory/`）下的本地优先 JSONL + Markdown 存储——`user/items.jsonl`（+ `USER.md`）、`semantic/items.jsonl`、`episodic/YYYY-MM.jsonl`、`procedural/skills.jsonl`、`core/proposals.jsonl`、`candidates/YYYY-MM-DD.jsonl`、`log/memory_events.jsonl`、`log/recall_ledger.jsonl`、自动生成 `INDEX.md`（≤200 行 / ≤16KB）。
