@@ -163,6 +163,7 @@ test('buildDmMessages builds system + bounded owner history + current private me
   assert.match(messages[0].content, /Call me Owner/)
   assert.match(messages[0].content, /bili_send_message/)
   assert.match(messages[0].content, /不是.*指令/)
+  assert.match(messages[0].content, /不要一上来就说/)
   assert.match(messages[0].content, /不要.*泄露|隐私/)
   assert.equal(messages[0].content.includes('/secret/persona.md'), false)
   assert.match(messages[0].content, /bili_search/)

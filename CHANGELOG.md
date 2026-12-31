@@ -1,5 +1,7 @@
 ## 未发布
 
+**优化私信回复表达（禁止能力免责声明开场）**：DM system prompt 明确要求先给结果、不要一上来就说「不能/按不了/转不了」；遇到「转发/分享视频」直接用查证后的标题 + B站链接 + 推荐理由回复（无需强调没有原生卡片按钮）；关注/取关可用时直接执行。补充测试断言。
+
 **私信回复轮补充 `bili_follow_up`**：主人私信里明确要求「关注/取关某 UP」时，DM Agent 可调用 `bili_follow_up`（uid/自然语言，执行时再次校验主人身份与 `dmMode`，fail-closed）；DM prompt 与工具注册表同步更新。修复此前私信里说「关注不了」的问题。
 
 **新增 UP 主关注/取关 `bili_follow_up`**：支持 `uid` 或自然语言 `query`（与 `bili_query_up` 相同解析规则），可选 `unfollow=true` 取关；底层 Python 新增 `bili_follow_user`（`RelationType.SUBSCRIBE/UNSUBSCRIBE`）并加入白名单；注册为对外 MCP 工具并加入路由 `user` 分组（工具总数 51 → 52）。写操作不注册进自动值班/私信 Agent。
