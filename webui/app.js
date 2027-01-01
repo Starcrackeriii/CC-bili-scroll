@@ -393,11 +393,11 @@
       if (isMediaLine(line)) {
         const cover = /^!\[[^\]]*\]\((covers\/BV[0-9A-Za-z]{10}\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
         if (cover) { current.cover = cover[1]; continue }
-        const frame = /^!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
+        const frame = /^!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))(?:\s+"([^"]*)")?\)$/.exec(trimmed)
         if (frame) {
           const t = /(\d+(?:\.\d+)?)s\.(?:jpg|jpeg|png|webp)$/.exec(frame[2])
           const sec = t ? Number(t[1]) : current.frames.length * 2
-          current.frames.push({ file: frame[2], alt: frame[1] || `画面 ${sec.toFixed(1)}s`, sec })
+          current.frames.push({ file: frame[2], alt: frame[1] || `画面 ${sec.toFixed(1)}s`, sec, summary: frame[3] || '' })
           continue
         }
       }
@@ -426,7 +426,7 @@
       const frames = [...block.frames].sort((a, b) => a.sec - b.sec)
       for (const frame of frames) {
         block.media.push({
-          kind: 'frame', file: frame.file, bvid: block.bvid, title, summary, tier: block.tier,
+          kind: 'frame', file: frame.file, bvid: block.bvid, title, summary: frame.summary || '', tier: block.tier,
           timeLabel: frame.alt.replace(/^画面\s*/, '') || `${frame.sec.toFixed(1)}s`,
           caption: frame.alt,
         })
@@ -482,7 +482,7 @@
         el('img', { class: 'media-thumb', src: mediaUrl(item.file), alt: item.caption || '', loading: 'lazy' }),
         el('div', { class: 'media-info' },
           el('div', { class: 'media-time', text: item.kind === 'cover' ? '封面' : `画面 ${item.timeLabel}` }),
-          el('div', { class: 'media-summary', text: item.summary || item.title })))))
+          el('div', { class: 'media-summary', text: item.summary || (item.kind === 'frame' ? item.caption : item.title) })))))
     }
 
     renderStage()

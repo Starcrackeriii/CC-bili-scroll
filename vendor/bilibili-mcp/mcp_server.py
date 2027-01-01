@@ -664,8 +664,19 @@ async def bili_subtitle(bvid: str) -> str:
         async with session.get(sub_url) as resp:
             sub_data = await resp.json()
 
-    texts = [item.get("content", "") for item in sub_data.get("body", [])]
+    body = sub_data.get("body", []) or []
+    texts = [item.get("content", "") for item in body]
     full_text = "\n".join(texts)
+    segments_timed = []
+    for item in body:
+        content = str(item.get("content", "") or "").strip()
+        try:
+            frm = float(item.get("from"))
+            to = float(item.get("to"))
+        except (TypeError, ValueError):
+            continue
+        if content:
+            segments_timed.append({"from": round(frm, 2), "to": round(to, 2), "content": content})
 
     return json.dumps({
         "bvid": bvid,
@@ -673,6 +684,7 @@ async def bili_subtitle(bvid: str) -> str:
         "language": target.get("lan_doc", ""),
         "segments": len(texts),
         "text": full_text,
+        "segments_timed": segments_timed,
     }, ensure_ascii=False)
 
 
