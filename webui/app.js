@@ -806,11 +806,9 @@
   function renderPersona(data) {
     const metaBox = $('#persona-meta')
     const memBox = $('#persona-memories')
-    const docsBox = $('#persona-docs')
     if (!data || data.ok === false) {
-      metaBox.replaceChildren(el('div', { class: 'empty', text: errorMessage(data || {}, '读取人格信息失败') }))
+      metaBox.replaceChildren(el('div', { class: 'empty', text: errorMessage(data || {}, '读取人设信息失败') }))
       memBox.replaceChildren()
-      docsBox.replaceChildren()
       return
     }
     const meta = [el('div', { class: 'persona-subtitle', text: '使用者人设偏好（注入模型 system prompt）' })]
@@ -826,11 +824,6 @@
     } else {
       memBox.append(el('div', { class: 'empty', text: '暂无自动沉淀的人格记忆（persona）' }))
     }
-    const docs = Array.isArray(data.docs) ? data.docs : []
-    docsBox.replaceChildren(...docs.map((doc, i) => el('details', { class: 'persona-doc', ...(i === 0 ? { open: true } : {}) },
-      el('summary', { text: `${doc.name}（通用值班章程/操作规则，不是个人人格偏好）` }),
-      el('pre', { class: 'result-box persona-pre', text: doc.content || '' }))))
-    if (!docs.length) docsBox.append(el('div', { class: 'empty', text: '未找到 memory/persona/*.md 文档' }))
   }
 
   async function loadMemory() {
