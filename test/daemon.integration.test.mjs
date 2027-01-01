@@ -878,6 +878,11 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
   const provider = scriptedProvider([
     {
       assistantMessage: '',
+      toolCalls: [{ id: 'call-0', name: 'bili_frames', arguments: { bvid: BV1, num: 3 } }],
+      usage: usage(),
+    },
+    {
+      assistantMessage: '',
       toolCalls: [{ id: 'call-1', name: 'duty_report_append', arguments: { text: `### ${BV1}\n值得看` } }],
       usage: usage(),
     },
@@ -911,7 +916,7 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
   assert.match(readFileSync(path.join(appHome, 'memory', 'evidence', 'out', `${FIXED_DAY}.md`), 'utf8'), /BV1aaaaaaaaa/)
   await started.automationService.waitForIdle()
 
-  assert.equal(provider.calls.length, 2)
+  assert.equal(provider.calls.length, 3)
   const firstTools = provider.calls[0].tools.map((tool) => tool.name)
   for (const name of ['bili_recommend', 'bili_search', 'duty_report_append', 'duty_seen_append', 'duty_digest_append', 'duty_paths']) {
     assert.ok(firstTools.includes(name), `missing duty tool ${name}`)
@@ -937,7 +942,7 @@ test('Agent Core tasks run duty tools from a fake Provider and pick up updated c
   })
   assert.equal(secondTask.result.summary, 'done two')
   await started.automationService.waitForIdle()
-  const secondTools = provider.calls[2].tools.map((tool) => tool.name)
+  const secondTools = provider.calls[3].tools.map((tool) => tool.name)
   assert.ok(secondTools.includes('bili_reply'))
   assert.ok(secondTools.includes('bili_send_message'))
   assert.ok(calls.call.some((entry) => entry.name === 'bili_reply' && entry.args.text === 'nice'))

@@ -405,6 +405,7 @@ test('delivery and fixed-path tools execute against configured destinations', as
     const tools = f.duty.toolsForRun(cfg)
     const byName = (name) => tools.find((tool) => tool.name === name)
 
+    await byName('bili_frames').execute({ bvid: BVID })
     await byName('duty_report_append').execute({ text: `### ${BVID}\nreport body` })
     assert.match(f.stateStore.readReport({ day: '2026-11-07' }), /report body/)
 
@@ -481,9 +482,11 @@ test('fixed-path tools resolve day and month at execute time across rollover', a
   try {
     const tools = f.duty.toolsForRun(baseConfig)
     const report = tools.find((tool) => tool.name === 'duty_report_append')
+    const frames = tools.find((tool) => tool.name === 'bili_frames')
     const seen = tools.find((tool) => tool.name === 'duty_seen_append')
     const digest = tools.find((tool) => tool.name === 'duty_digest_append')
 
+    await frames.execute({ bvid: BVID })
     await report.execute({ text: `### ${BVID}\nnov 30 report` })
     await digest.execute({ text: 'nov 30 digest' })
     await seen.execute({ bvid: BVID, title: 'nov30', up: 'U', status: '挑了' })
@@ -509,6 +512,10 @@ test('runDuty round date is used by tools even when the clock advances mid-run',
     clock: () => now,
     run: async (input) => {
       now = new Date('2026-11-08T12:00:00.000Z')
+      await tools.find((tool) => tool.name === 'bili_frames').execute(
+        { bvid: BVID },
+        { taskId: input.taskId, signal: input.signal },
+      )
       await tools.find((tool) => tool.name === 'duty_report_append').execute(
         { text: `### ${BVID}\nround report` },
         { taskId: input.taskId, signal: input.signal },
@@ -742,6 +749,13 @@ test('runDuty integrates with the real bounded agent core and fixed-path tools',
       async complete() {
         turn++
         if (turn === 1) {
+          return {
+            assistantMessage: '',
+            toolCalls: [{ id: 'call-0', name: 'bili_frames', arguments: { bvid: BVID, num: 3 } }],
+            usage: { inputTokens: 2, outputTokens: 2, totalTokens: 4 },
+          }
+        }
+        if (turn === 2) {
           return {
             assistantMessage: '',
             toolCalls: [{

@@ -221,6 +221,8 @@ test('duty_report_append automatically adds and caches a cover image under each 
   })
   try {
     const tools = f.duty.toolsForRun(config)
+    const frames = tools.find((t) => t.name === 'bili_frames')
+    await frames.execute({ bvid: BV }, { taskId: 't-1' })
     const report = tools.find((t) => t.name === 'duty_report_append')
     await report.execute({ text: `### ${BV}\n**档位**：值得看\n` }, { taskId: 't-1' })
     const content = f.stateStore.readReport({ day: '2026-11-07' })
@@ -284,5 +286,24 @@ test('bili_frames saves captured frames and report inserts them in timeline orde
     const earlyAt = content.indexOf(`![画面 00:12.0](frames/${BV}/frame_12.0s.jpg)`)
     const lateAt = content.indexOf(`![画面 00:48.0](frames/${BV}/frame_48.0s.jpg)`)
     assert.ok(coverAt >= 0 && earlyAt > coverAt && lateAt > earlyAt, content)
+  } finally { f.cleanup() }
+})
+
+test('duty_report_append rejects videos that have not called bili_frames in this task', async () => {
+  const BV = 'BV1zzzzzzzzz'
+  const f = fixture({ imageSupport: () => true })
+  try {
+    const tools = f.duty.toolsForRun(config)
+    const report = tools.find((t) => t.name === 'duty_report_append')
+    await assert.rejects(
+      () => report.execute({ text: `### ${BV}\n**档位**：值得看\n` }, { taskId: 't-missing' }),
+      /bili_frames/,
+    )
+    assert.equal(f.stateStore.readReport({ day: '2026-11-07' }), null)
+
+    const frames = tools.find((t) => t.name === 'bili_frames')
+    await frames.execute({ bvid: BV, num: 3 }, { taskId: 't-missing' })
+    await report.execute({ text: `### ${BV}\n**档位**：值得看\n` }, { taskId: 't-missing' })
+    assert.match(f.stateStore.readReport({ day: '2026-11-07' }), new RegExp(BV))
   } finally { f.cleanup() }
 })
