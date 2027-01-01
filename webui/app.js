@@ -813,10 +813,10 @@
       docsBox.replaceChildren()
       return
     }
-    const meta = []
+    const meta = [el('div', { class: 'persona-subtitle', text: '使用者人设偏好（注入模型 system prompt）' })]
     if (data.personaSource) meta.push(el('div', { class: 'persona-field' }, el('span', { class: 'persona-label', text: 'personaSource' }), el('code', { text: data.personaSource })))
     if (data.personaPrompt) meta.push(el('div', { class: 'persona-field' }, el('span', { class: 'persona-label', text: 'personaPrompt' }), el('span', { class: 'persona-text', text: data.personaPrompt })))
-    if (!meta.length) meta.push(el('div', { class: 'empty', text: '未配置额外 personaPrompt / personaSource，当前使用默认值班章程。' }))
+    if (!data.personaSource && !data.personaPrompt) meta.push(el('div', { class: 'empty', text: '未配置 personaPrompt / personaSource，当前使用中性人设。' }))
     metaBox.replaceChildren(...meta)
     const memories = Array.isArray(data.memories) ? data.memories : []
     memBox.replaceChildren()
@@ -828,7 +828,7 @@
     }
     const docs = Array.isArray(data.docs) ? data.docs : []
     docsBox.replaceChildren(...docs.map((doc, i) => el('details', { class: 'persona-doc', ...(i === 0 ? { open: true } : {}) },
-      el('summary', { text: doc.name }),
+      el('summary', { text: `${doc.name}（通用值班章程/操作规则，不是个人人格偏好）` }),
       el('pre', { class: 'result-box persona-pre', text: doc.content || '' }))))
     if (!docs.length) docsBox.append(el('div', { class: 'empty', text: '未找到 memory/persona/*.md 文档' }))
   }
