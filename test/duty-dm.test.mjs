@@ -816,4 +816,6 @@ test('DM prompt documents memory_remember rules', () => {
   const system = messages[0].content
   assert.match(system, /memory_remember/)
   assert.match(system, /不要从闲聊/)
+  assert.match(system, /最多写入 1 条/)
+  assert.match(system, /拿不准.*先不要写/)
 })
