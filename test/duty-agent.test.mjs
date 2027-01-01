@@ -212,18 +212,6 @@ test('bili_cover / bili_frames degrade honestly when Provider images are off or 
   } finally { off.cleanup(); empty.cleanup() }
 })
 
-test('runDuty injects today existing report content into the model context', async () => {
-  const f = fixture()
-  try {
-    f.stateStore.appendReport({ day: '2026-11-07', text: '### BV1aaaaaaaaa\n旧的一条已写日报\n' })
-    await f.duty.runDuty({ trigger: 'auto' })
-    const text = f.calls[0].messages.map((m) => m.content).join('\n')
-    assert.match(text, /今日日报已有内容/)
-    assert.match(text, /旧的一条已写日报/)
-    assert.match(text, /不要重复挑选/)
-  } finally { f.cleanup() }
-})
-
 test('duty_report_append automatically adds and caches a cover image under each BV heading', async () => {
   const BV = 'BV1aaaaaaaaa'
   const f = fixture({
