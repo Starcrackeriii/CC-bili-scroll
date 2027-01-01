@@ -100,6 +100,16 @@ test('reply：autoComment 与 mentionName 缺一不可，调用时实时读配�
   assert.deepEqual(f.calls[0].args, { bvid: A, text: 'hi', rpid: 0 })
 })
 
+test('reply：@ 通知带上 at_name_to_mid（B站需要它才会真正提醒被 @ 的人）', async (t) => {
+  const f = makeFixture(t, { cfg: openCommentConfig({ dmOwnerUid: 87580026 }) })
+  const res = await f.actions.reply({ bvid: A, text: '@主人 这个 0/2000 的进度条是跑出来的吗', rpid: 0 })
+  assert.equal(res.ok, true)
+  const call = f.calls.find((c) => c.name === 'bili_reply')
+  assert.equal(call.args.at_name_to_mid, JSON.stringify({ 主人: 87580026 }))
+  assert.equal(call.args.bvid, A)
+  assert.equal(call.args.text, '@主人 这个 0/2000 的进度条是跑出来的吗')
+})
+
 test('reply：dmMode=only 硬禁止公开评论，即使 autoComment 和 mentionName 都开着', async (t) => {
   const f = makeFixture(t, { cfg: openCommentConfig({ dmMode: 'only' }) })
   const res = await f.actions.reply({ bvid: bv('a'), text: 'hi' })
