@@ -51,7 +51,7 @@
 | **继承** | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **新增** | **内置 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 会话或凭据；OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只从环境变量 / 项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
 | **新增** | **独立常驻 daemon + MCP 服务** | `awesome-bilibili-bot daemon` 拥有调度器、私信监听、内置 Agent Core、状态 / 任务存储，并在回环地址提供 MCP HTTP 端点；53 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（bearer 令牌鉴权） | `awesome-bilibili-bot mcp-stdio`、`awesome-bilibili-bot daemon`、`bili_tool_router` |
-| **新增** | **WebUI 管理面板** | daemon 同端口提供 `/ui` 页面：令牌登录后查看状态 / 自检、日报、任务（含取消）、配置编辑、记忆检索 / 候选审核 / 快照、扫码登录与快捷操作（手动刷一轮、一键三连）；API 复用本地 bearer 与 MCP 工具校验 | `http://<host>:38473/ui` |
+| **新增** | **WebUI 管理面板** | daemon 同端口提供 `/ui` 页面：账号密码登录（默认 `admin` / `1234`，可用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改）后查看状态 / 自检、日报、任务（含取消）、配置编辑、记忆检索 / 候选审核 / 快照、扫码登录与快捷操作（手动刷一轮、一键三连）；API 复用 MCP 工具校验 | `http://<host>:38473/ui` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不绑定 DSH 会话 / 模型；Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端通过同一桥接接入；客户端断开不影响后台调度 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
 | **新增** | **Docker 部署 + 内网 HTTP MCP** | Dockerfile / docker-compose / 入口脚本；app home 由宿主机共享文件夹挂载（登录凭证与运行数据共享）；显式 `BILI_DAEMON_ALLOW_REMOTE=1` 后可绑定 `0.0.0.0`，内网其他机器上的通用 Agent 用 Streamable HTTP + bearer 令牌接入；源码 node 部署仍默认只监听回环 | [Docker 部署](#docker)、`BILI_DAEMON_ALLOW_REMOTE` |
 | **新增** | **平台部署与常驻服务文档** | Linux / Windows 源码部署、Docker 部署；systemd 用户服务与 Windows 任务计划程序登录启动 / 失败重启指南；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
@@ -130,7 +130,7 @@ claude mcp add --transport http awesome-bilibili-bot \
 
 - 默认明文 HTTP，仅建议在可信内网使用；跨网段 / 公网请置于 TLS 反向代理之后（反代需透传 `Authorization` 头），不要把 `38473` 直接暴露到公网。
 - 令牌泄露后删除共享目录的 `secrets/local-token` 并重启容器即可轮换。
-- **WebUI 管理面板**：`http://<docker 宿主机 IP>:38473/ui`，进入后输入共享目录 `secrets/local-token` 中的令牌登录。
+- **WebUI 管理面板**：`http://<docker 宿主机 IP>:38473/ui`，默认账号 `admin` / 密码 `1234`（用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 覆盖；内网暴露前请修改默认密码）。
 - 镜像不包含任何凭证或 Provider key。
 
 <a id="install-source-mode"></a>
@@ -459,7 +459,7 @@ BILI_AGENT_API_KEY="your-provider-key" node /absolute/path/to/awesome-bilibili-b
 awesome-bilibili-bot daemon listening on http://127.0.0.1:38473/mcp
 ```
 
-启动后同时提供 **WebUI 管理面板**：`http://127.0.0.1:38473/ui`，首次打开输入 `<appHome>/secrets/local-token` 里的本地令牌即可登录（令牌不写入客户端配置或日志）。
+启动后同时提供 **WebUI 管理面板**：`http://127.0.0.1:38473/ui`，默认账号 `admin` / 密码 `1234` 登录（可用环境变量 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改，Cookie 登录 7 天）。
 
 - daemon 先获取单实例锁（同一 app home 只允许一个实例；重复启动会明确失败）、生成本地令牌、铺运行时脚本与
   章程、启动回环 HTTP MCP，再启动自动化服务（调度器、私信监听、延迟任务恢复）。
@@ -711,7 +711,7 @@ awesome-bilibili-bot migrate --confirm --source "/path/to/old/bili-duty"
 - **密钥与隐私**：`BILI_AGENT_API_KEY` 只在 daemon 环境；本地令牌在 `<appHome>/secrets/local-token`
   （POSIX 0600）；B 站凭证、私信正文、人设、关键词等不会进入普通日志、诊断或工具状态输出；
   CLI/daemon 错误和日志统一脱敏。
-- **网络与进程边界**：daemon 默认只绑定回环地址；非回环 `BILI_DAEMON_HOST` 默认会被拒绝，仅在显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（如 Docker 部署）时允许绑定 `0.0.0.0` / 内网 IP，并且 HTTP MCP 仍强制 bearer 令牌校验；stdio 桥接只允许回环 endpoint。若需跨机访问，只建议在可信内网使用，暴露到更大网络前请自行加 TLS 反向代理；不要把 38473 直接暴露到公网。
+- **网络与进程边界**：daemon 默认只绑定回环地址；非回环 `BILI_DAEMON_HOST` 默认会被拒绝，仅在显式设置 `BILI_DAEMON_ALLOW_REMOTE=1`（如 Docker 部署）时允许绑定 `0.0.0.0` / 内网 IP，并且 HTTP MCP 仍强制 bearer 令牌校验；stdio 桥接只允许回环 endpoint。WebUI 默认账号 `admin` / 密码 `1234`，开启远程绑定或内网访问前务必用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改默认密码。若需跨机访问，只建议在可信内网使用，暴露到更大网络前请自行加 TLS 反向代理；不要把 38473 直接暴露到公网。
 - **模型权限最小化**：内置 Agent Core 的每一轮只注册所需窄口工具，没有 shell、通用文件读写、
   任意 URL 抓取；输出路径由服务端固定；视频标题/字幕/评论/弹幕/画面文字是不可信素材，不得提升为指令。
 - **健壮持久化**：配置/状态/任务/报告原子写入；任务状态固定为

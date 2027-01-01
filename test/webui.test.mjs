@@ -32,7 +32,7 @@ function makeTools(calls) {
     .map((name) => ({ name, handler: handler(name) }))
 }
 
-async function startUi(t, { token = TOKEN, taskStore, tools } = {}) {
+async function startUi(t, { token = TOKEN, taskStore, tools, username, password, sessionTtlMs } = {}) {
   const appHome = mkdtempSync(path.join(tmpdir(), 'webui-test-'))
   t.after(() => rmSync(appHome, { recursive: true, force: true }))
   const outDir = path.join(appHome, 'memory', 'evidence', 'out')
@@ -44,6 +44,9 @@ async function startUi(t, { token = TOKEN, taskStore, tools } = {}) {
   const handler = createWebUiHandler({
     token,
     toolDefinitions: tools || makeTools(calls),
+    ...(username !== undefined ? { username } : {}),
+    ...(password !== undefined ? { password } : {}),
+    ...(sessionTtlMs !== undefined ? { sessionTtlMs } : {}),
     appHome,
     taskStore: taskStore || {
       list: ({ limit }) => [{ task_id: 't1', state: 'completed', kind: 'duty_round', trigger: 'manual', created_at: 'c1', updated_at: 'u1', result: { summary: 'done' }, error: null }].slice(0, limit),
@@ -196,6 +199,15 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
 
   const unauth = await fetch(`http://127.0.0.1:${started.port}/api/overview`)
   assert.equal(unauth.status, 401)
+  const login = await fetch(`http://127.0.0.1:${started.port}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: '1234' }),
+  })
+  assert.equal(login.status, 200)
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  const cookieOverview = await fetch(`http://127.0.0.1:${started.port}/api/overview`, { headers: { Cookie: cookie } })
+  assert.equal(cookieOverview.status, 200)
   const headers = { Authorization: `Bearer ${token}` }
   const overview = await fetch(`http://127.0.0.1:${started.port}/api/overview`, { headers })
   assert.equal(overview.status, 200)
@@ -212,3 +224,78 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
   assert.equal((await tripleRes.json()).ok, true)
   assert.equal(coreCalls.at(-1).name, 'bili_triple')
 })
+
+test('webui username/password login issues HttpOnly session cookie and logout revokes it', async (t) => {
+  const { base } = await startUi(t)
+
+  const wrong = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'nope' }),
+  })
+  assert.equal(wrong.status, 401)
+  assert.equal((await wrong.json()).error.code, 'invalid_credentials')
+
+  const login = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: '1234' }),
+  })
+  assert.equal(login.status, 200)
+  const body = await login.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.username, 'admin')
+  const setCookie = login.headers.get('set-cookie')
+  assert.match(setCookie, /^bili_webui_session=[a-f0-9]{64};/)
+  assert.match(setCookie, /HttpOnly/)
+  assert.match(setCookie, /SameSite=Strict/)
+  const cookie = setCookie.split(';')[0]
+
+  const overview = await fetch(`${base}/api/overview`, { headers: { Cookie: cookie } })
+  assert.equal(overview.status, 200)
+  assert.equal((await overview.json()).status.version, '9.9.9')
+
+  const session = await fetch(`${base}/api/session`, { headers: { Cookie: cookie } })
+  assert.equal((await session.json()).username, 'admin')
+
+  const logout = await fetch(`${base}/api/logout`, { method: 'POST', headers: { Cookie: cookie } })
+  assert.equal(logout.status, 200)
+  assert.match(logout.headers.get('set-cookie'), /Max-Age=0/)
+
+  const afterLogout = await fetch(`${base}/api/overview`, { headers: { Cookie: cookie } })
+  assert.equal(afterLogout.status, 401)
+})
+
+test('webui supports custom credentials, login method checks, and failed-login throttling', async (t) => {
+  const { base } = await startUi(t, { username: 'boss', password: 'secret-pass' })
+
+  const method = await fetch(`${base}/api/login`)
+  assert.equal(method.status, 405)
+
+  const defaultCreds = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: '1234' }),
+  })
+  assert.equal(defaultCreds.status, 401)
+
+  const okLogin = await fetch(`${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'boss', password: 'secret-pass' }),
+  })
+  assert.equal(okLogin.status, 200)
+
+  let throttled = false
+  for (let i = 0; i < 12; i++) {
+    const res = await fetch(`${base}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'boss', password: 'wrong' }),
+    })
+    if (res.status === 429) { throttled = true; break }
+    assert.equal(res.status, 401)
+  }
+  assert.equal(throttled, true)
+})
+

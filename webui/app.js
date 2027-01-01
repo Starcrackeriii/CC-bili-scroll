@@ -2,9 +2,7 @@
 (function () {
   'use strict'
 
-  const TOKEN_KEY = 'awesome-bilibili-bot.webui.token'
   const state = {
-    token: localStorage.getItem(TOKEN_KEY) || '',
     tab: 'overview',
     config: null,
     reportDay: '',
@@ -100,19 +98,23 @@
   }
 
   async function api(path, options = {}) {
-    const headers = { Authorization: `Bearer ${state.token}` }
+    const headers = {}
     if (options.body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(path, {
       method: options.method || 'GET',
       headers: Object.assign(headers, options.headers || {}),
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      credentials: 'same-origin',
       cache: 'no-store',
     })
-    if (res.status === 401 || res.status === 403) {
-      showLogin('令牌无效或已失效，请重新输入')
-      throw new Error('unauthorized')
-    }
     let data = null
+    if (res.status === 401 || res.status === 403) {
+      try { data = await res.json() } catch { data = null }
+      if (!options.noAuthRedirect) showLogin('登录已失效，请重新登录')
+      const err = new Error(errorMessage(data, 'unauthorized'))
+      err.code = 'unauthorized'
+      throw err
+    }
     try { data = await res.json() } catch { data = null }
     if (!res.ok) throw new Error(errorMessage(data, `HTTP ${res.status}`))
     if (!data || typeof data !== 'object') throw new Error('响应格式错误')
@@ -132,10 +134,11 @@
     $('#app-view').hidden = false
   }
 
-  function logout() {
-    localStorage.removeItem(TOKEN_KEY)
-    state.token = ''
-    $('#token-input').value = ''
+  async function logout() {
+    stopLoginPolling()
+    stopTaskPolling()
+    try { await api('/api/logout', { method: 'POST', body: {} }) } catch { /* ignore */ }
+    $('#login-password').value = ''
     showLogin('')
   }
 
@@ -167,7 +170,7 @@
   }
 
   function handleError(error) {
-    if (error && error.message === 'unauthorized') return
+    if (error && (error.code === 'unauthorized' || error.message === 'unauthorized')) return
     toast(error?.message || '操作失败', 'error')
   }
 
@@ -655,7 +658,7 @@
       const data = await api('/api/whoami')
       box.textContent = data.ok === false ? errorMessage(data, '查询失败') : pretty(data)
     } catch (error) {
-      if (error.message !== 'unauthorized') box.textContent = error.message
+      if (error.code !== 'unauthorized') box.textContent = error.message
     }
   }
 
@@ -690,7 +693,7 @@
       stateText.textContent = '等待扫码…'
       state.loginTimer = setInterval(pollLogin, 2000)
     } catch (error) {
-      if (error.message !== 'unauthorized') {
+      if (error.code !== 'unauthorized') {
         box.hidden = false
         stateText.className = 'status-text error'
         stateText.textContent = error.message
@@ -730,7 +733,7 @@
         stopLoginPolling(); state.loginKey = null
       }
     } catch (error) {
-      if (error.message === 'unauthorized') return
+      if (error.code === 'unauthorized') return
       stateText.textContent = `轮询失败：${error.message}`
     }
   }
@@ -740,22 +743,22 @@
   function bindEvents() {
     $('#login-form').addEventListener('submit', async (event) => {
       event.preventDefault()
-      const raw = $('#token-input').value
-      const token = raw.replace(/[\s\u200b-\u200f\ufeff]/g, '')
-      if (!token) { $('#login-error').textContent = '请输入令牌'; return }
-      if (!/^[A-Za-z0-9._~+/=-]{16,}$/.test(token)) {
-        $('#login-error').textContent = '令牌格式不对：只应粘贴 secrets/local-token 文件里的那串字母和数字，不要包含中文或说明文字'
-        return
-      }
-      state.token = token
+      const username = $('#login-username').value.trim()
+      const password = $('#login-password').value
+      if (!username || !password) { $('#login-error').textContent = '请输入账号和密码'; return }
+      const btn = event.submitter || $('#login-form button[type="submit"]')
+      if (btn) btn.disabled = true
       try {
-        await api('/api/overview')
-        localStorage.setItem(TOKEN_KEY, token)
+        const data = await api('/api/login', { method: 'POST', body: { username, password }, noAuthRedirect: true })
+        if (data.ok === false) { $('#login-error').textContent = errorMessage(data, '登录失败'); return }
+        $('#login-password').value = ''
+        $('#login-error').textContent = ''
         showApp()
         switchTab('overview')
       } catch (error) {
-        state.token = localStorage.getItem(TOKEN_KEY) || ''
-        $('#login-error').textContent = error.message === 'unauthorized' ? '令牌无效' : `连接失败：${error.message}`
+        $('#login-error').textContent = `登录失败：${error.message}`
+      } finally {
+        if (btn) btn.disabled = false
       }
     })
     $('#logout-btn').addEventListener('click', logout)
@@ -779,7 +782,6 @@
 
   async function boot() {
     bindEvents()
-    if (!state.token) { showLogin(''); return }
     try {
       await api('/api/overview')
       showApp()

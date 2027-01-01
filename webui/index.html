@@ -11,11 +11,13 @@
     <form id="login-form" class="login-card" autocomplete="off">
       <div class="login-badge">bili</div>
       <h1>awesome-bilibili-bot</h1>
-      <p class="muted">输入本地令牌进入管理面板</p>
-      <label class="field-label" for="token-input">访问令牌</label>
-      <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="local-token">
-      <button type="submit" class="btn primary wide">进入管理面板</button>
-      <p class="hint">令牌位于 app home 的 <code>secrets/local-token</code>（Docker 部署在宿主机共享目录下同路径）。</p>
+      <p class="muted">登录管理面板</p>
+      <label class="field-label" for="login-username">账号</label>
+      <input id="login-username" type="text" autocomplete="username" spellcheck="false" value="admin">
+      <label class="field-label" for="login-password">密码</label>
+      <input id="login-password" type="password" autocomplete="current-password" placeholder="默认 1234">
+      <button type="submit" class="btn primary wide">登录</button>
+      <p class="hint">默认账号 <code>admin</code> / 密码 <code>1234</code>；可通过环境变量 <code>BILI_WEBUI_USERNAME</code> / <code>BILI_WEBUI_PASSWORD</code> 修改。</p>
       <p id="login-error" class="error-text" role="alert"></p>
     </form>
   </div>

@@ -1355,7 +1355,20 @@ export async function startDaemon(options = {}) {
       const baseHttpServerFactory = typeof opts.httpServerFactory === 'function' ? opts.httpServerFactory : http.createServer
       const webUiHandler = opts.webui === false
         ? null
-        : createWebUiHandler({ token, toolDefinitions: toolDefinitions.allTools || toolDefinitions, appHome: home, memoryDir, taskStore, logger: safeLogger })
+        : createWebUiHandler({
+            token,
+            toolDefinitions: toolDefinitions.allTools || toolDefinitions,
+            appHome: home,
+            memoryDir,
+            taskStore,
+            logger: safeLogger,
+            ...(typeof env.BILI_WEBUI_USERNAME === 'string' && env.BILI_WEBUI_USERNAME.trim()
+              ? { username: env.BILI_WEBUI_USERNAME.trim() }
+              : {}),
+            ...(typeof env.BILI_WEBUI_PASSWORD === 'string' && env.BILI_WEBUI_PASSWORD
+              ? { password: env.BILI_WEBUI_PASSWORD }
+              : {}),
+          })
       const trackingHttpServerFactory = (handler) => {
         const routedHandler = webUiHandler
           ? (req, res) => {
@@ -1424,7 +1437,7 @@ export async function startDaemon(options = {}) {
     const webUiUrl = `http://${httpStarted.host.includes(':') && !httpStarted.host.startsWith('[') ? `[${httpStarted.host}]` : httpStarted.host}:${httpStarted.port}/ui`
     const setupHints = [
       `MCP stdio bridge: awesome-bilibili-bot mcp-stdio (BILI_DAEMON_URL=${httpStarted.endpoint})`,
-      `WebUI: ${webUiUrl} (enter the local token from app home secrets/local-token)`,
+      `WebUI: ${webUiUrl} (username/password login; default admin / 1234, override BILI_WEBUI_USERNAME / BILI_WEBUI_PASSWORD)`,
       'local token: stored under app home secrets/local-token (never printed)',
       currentProvider.configured
         ? `provider: configured (${currentProvider.model} @ ${currentProvider.baseUrl}, images=${currentProvider.supportsImages ? 'on' : 'off'})`
