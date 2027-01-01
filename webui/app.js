@@ -6,7 +6,7 @@
     tab: 'overview',
     config: null,
     reportDay: '',
-    reportMedia: { items: [], index: 0 },
+    reportViewers: [],
     memoryFilter: 'core',
     memoryQuery: '',
     loginKey: null,
@@ -274,9 +274,7 @@
     if (!days.length) {
       list.replaceChildren(el('div', { class: 'empty', text: '暂无日报' }))
       $('#report-content').replaceChildren(el('div', { class: 'empty', text: '生成日报后会显示在这里' }))
-      $('#report-stage-media').replaceChildren(el('div', { class: 'empty', text: '暂无媒体' }))
-      $('#report-stage-info').replaceChildren()
-      $('#report-media-list').replaceChildren()
+      $('#report-viewers').replaceChildren()
       $('#report-title').textContent = '暂无日报'
       return
     }
@@ -293,16 +291,15 @@
     await loadReport(state.reportDay)
   }
 
-  function parseReportMedia(md) {
+  function parseReportBlocks(md) {
     const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n')
     const blocks = []
     let current = null
-    const ensureBlock = (bvid) => ({ bvid, title: '', up: '', tier: '', why: '', oneLine: '', cover: null, frames: [] })
     for (const line of lines) {
       const trimmed = line.trim()
       const heading = /^#{2,4}\s*\*{0,2}\s*(BV[0-9A-Za-z]{10})\b/.exec(trimmed)
       if (heading) {
-        current = ensureBlock(heading[1])
+        current = { bvid: heading[1], title: '', up: '', tier: '', why: '', oneLine: '', cover: null, frames: [], media: [] }
         blocks.push(current)
         continue
       }
@@ -327,26 +324,25 @@
       const oneM = /^一句话[：:]\s*(.+)$/.exec(trimmed)
       if (oneM && !current.oneLine) current.oneLine = oneM[1].trim()
     }
-    const media = []
     for (const block of blocks) {
       const summary = block.oneLine || block.why || block.title || ''
       const title = block.title || block.bvid
       if (block.cover) {
-        media.push({
-          kind: 'cover', file: block.cover, bvid: block.bvid, title, summary,
+        block.media.push({
+          kind: 'cover', file: block.cover, bvid: block.bvid, title, summary, tier: block.tier,
           timeLabel: '封面', caption: '封面',
         })
       }
       const frames = [...block.frames].sort((a, b) => a.sec - b.sec)
       for (const frame of frames) {
-        media.push({
-          kind: 'frame', file: frame.file, bvid: block.bvid, title, summary,
+        block.media.push({
+          kind: 'frame', file: frame.file, bvid: block.bvid, title, summary, tier: block.tier,
           timeLabel: frame.alt.replace(/^画面\s*/, '') || `${frame.sec.toFixed(1)}s`,
           caption: frame.alt,
         })
       }
     }
-    return media
+    return blocks
   }
 
   function mediaUrl(file) {
@@ -354,61 +350,73 @@
     return `/api/report-asset?name=${encodeURIComponent(file)}`
   }
 
-  function renderReportStage() {
-    const { items, index } = state.reportMedia
-    const mediaBox = $('#report-stage-media')
-    const infoBox = $('#report-stage-info')
-    const item = items[index]
-    if (!item) {
-      mediaBox.replaceChildren(el('div', { class: 'empty', text: '这份日报没有封面或画面帧' }))
-      infoBox.replaceChildren()
-      return
-    }
-    mediaBox.replaceChildren(
-      el('div', { class: 'stage-image-wrap' },
-        el('span', { class: `stage-kind ${item.kind}`, text: item.kind === 'cover' ? '封面' : item.timeLabel }),
-        el('img', { src: mediaUrl(item.file), alt: item.caption || item.title, class: 'stage-image' })))
-    const info = [
-      el('div', { class: 'stage-title' },
-        el('a', { href: `https://www.bilibili.com/video/${item.bvid}`, target: '_blank', rel: 'noopener noreferrer', text: item.title })),
-      el('div', { class: 'stage-meta' },
-        el('span', { class: 'badge', text: item.kind === 'cover' ? '封面' : `画面 ${item.timeLabel}` }),
-        el('span', { class: 'muted', text: item.bvid }),
-        el('span', { class: 'muted', text: `当前 ${index + 1} / ${items.length}` })),
-      item.summary ? el('p', { class: 'stage-summary', text: item.summary }) : null,
-    ]
-    infoBox.replaceChildren(...info)
-  }
+  function createVideoViewer(block) {
+    const viewer = { items: block.media, index: 0 }
+    const mediaBox = el('div', { class: 'stage-media' })
+    const infoBox = el('div', { class: 'stage-info' })
+    const listBox = el('div', { class: 'media-list' })
 
-  function renderReportMediaList() {
-    const box = $('#report-media-list')
-    const { items, index } = state.reportMedia
-    if (!items.length) {
-      box.replaceChildren(el('div', { class: 'empty', text: '暂无媒体' }))
-      return
-    }
-    let lastBv = ''
-    const nodes = []
-    items.forEach((item, i) => {
-      if (item.bvid !== lastBv) {
-        lastBv = item.bvid
-        nodes.push(el('div', { class: 'media-group-title', text: item.title }))
+    const renderStage = () => {
+      const item = viewer.items[viewer.index]
+      if (!item) {
+        mediaBox.replaceChildren(el('div', { class: 'empty', text: '暂无媒体' }))
+        infoBox.replaceChildren()
+        return
       }
-      nodes.push(el('button', {
+      mediaBox.replaceChildren(
+        el('div', { class: 'stage-image-wrap' },
+          el('span', { class: `stage-kind ${item.kind}`, text: item.kind === 'cover' ? '封面' : item.timeLabel }),
+          el('img', { src: mediaUrl(item.file), alt: item.caption || item.title, class: 'stage-image' })))
+      infoBox.replaceChildren(...[
+        el('div', { class: 'stage-title' },
+          el('a', { href: `https://www.bilibili.com/video/${item.bvid}`, target: '_blank', rel: 'noopener noreferrer', text: item.title })),
+        el('div', { class: 'stage-meta' },
+          item.tier ? el('span', { class: 'badge tier', text: item.tier }) : null,
+          el('span', { class: 'badge', text: item.kind === 'cover' ? '封面' : `画面 ${item.timeLabel}` }),
+          el('span', { class: 'muted', text: item.bvid }),
+          el('span', { class: 'muted', text: `当前 ${viewer.index + 1} / ${viewer.items.length}` })),
+        item.summary ? el('p', { class: 'stage-summary', text: item.summary }) : null,
+      ].filter(Boolean))
+    }
+
+    const renderList = () => {
+      listBox.replaceChildren(...viewer.items.map((item, i) => el('button', {
         type: 'button',
-        class: `media-item ${i === index ? 'active' : ''}`,
+        class: `media-item ${i === viewer.index ? 'active' : ''}`,
         onclick: () => {
-          state.reportMedia.index = i
-          renderReportStage()
-          renderReportMediaList()
+          viewer.index = i
+          renderStage()
+          renderList()
         },
       },
         el('img', { class: 'media-thumb', src: mediaUrl(item.file), alt: item.caption || '', loading: 'lazy' }),
         el('div', { class: 'media-info' },
           el('div', { class: 'media-time', text: item.kind === 'cover' ? '封面' : `画面 ${item.timeLabel}` }),
-          el('div', { class: 'media-title', text: item.title }),
-          item.summary ? el('div', { class: 'media-summary', text: item.summary }) : null)))
-    })
+          el('div', { class: 'media-summary', text: item.summary || item.title })))))
+    }
+
+    renderStage()
+    renderList()
+    if (!viewer.items.length) {
+      mediaBox.replaceChildren(el('div', { class: 'empty', text: '这份日报没有封面或画面帧' }))
+    }
+    return {
+      node: el('div', { class: 'card report-video-card' },
+        el('div', { class: 'report-viewer' },
+          el('div', { class: 'report-stage' }, mediaBox, infoBox),
+          el('aside', { class: 'report-media-side' },
+            el('h3', { text: '封面与画面时间轴' }),
+            listBox))),
+    }
+  }
+
+  function renderReportViewers(blocks) {
+    const box = $('#report-viewers')
+    const nodes = []
+    for (const block of blocks) {
+      if (!block.media.length) continue
+      nodes.push(createVideoViewer(block).node)
+    }
     box.replaceChildren(...nodes)
   }
 
@@ -418,22 +426,18 @@
     const box = $('#report-content')
     if (data.ok === false) {
       box.replaceChildren(el('div', { class: 'empty', text: errorMessage(data, '读取失败') }))
-      state.reportMedia = { items: [], index: 0 }
-      renderReportStage(); renderReportMediaList()
+      $('#report-viewers').replaceChildren()
       return
     }
     if (!data.exists) {
       box.replaceChildren(el('div', { class: 'empty', text: '这一天没有日报' }))
-      state.reportMedia = { items: [], index: 0 }
-      renderReportStage(); renderReportMediaList()
+      $('#report-viewers').replaceChildren()
       return
     }
     const content = typeof data.content === 'string' ? data.content : (typeof data.text === 'string' ? data.text : '')
-    const media = parseReportMedia(content)
-    state.reportMedia = { items: media, index: 0 }
-    renderReportStage()
-    renderReportMediaList()
-    // 媒体(封面/画面帧)统一在左侧大图和右侧列表中展示，正文只保留文字与链接
+    const blocks = parseReportBlocks(content)
+    renderReportViewers(blocks)
+    // 媒体(封面/画面帧)在各视频自己的左右结构里展示，正文只保留文字与链接
     const textOnly = content.replace(/^!\[[^\]]*\]\((?:covers\/|frames\/)[^)]+\)\s*$/gm, '')
     box.innerHTML = renderMarkdown(textOnly)
   }
