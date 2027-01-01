@@ -31,7 +31,7 @@ except Exception:
 # ⚠️ 临时目录必须待在家目录里：值班那一轮跑在沙箱里（只允许写工作区/cwd），
 #    yt-dlp 默认往 %TEMP% 写、会被直接拒掉（2026-10-14 在主人机器上实证：
 #    yt_dlp DownloadError: unable to open for writing: [Errno 13] Permission denied）
-_HOME = os.path.dirname(os.path.abspath(__file__))
+_HOME = os.environ.get('BILI_DUTY_HOME') or os.path.dirname(os.path.abspath(__file__))
 _TMP = os.path.join(_HOME, 'tmp', 'asr')
 try:
     os.makedirs(_TMP, exist_ok=True)
@@ -42,7 +42,7 @@ except Exception:
 # ⭐ 必须在 import faster_whisper **之前**设好，否则它已经去连 HuggingFace 了
 os.environ.setdefault('HF_ENDPOINT', 'https://hf-mirror.com')
 # 模型缓存放本脚本所在目录（= 插件家）：默认的 ~/.cache 在本机拒绝写入
-os.environ.setdefault('HF_HOME', os.path.join(os.path.dirname(os.path.abspath(__file__)), '.hf-cache'))
+os.environ.setdefault('HF_HOME', os.path.join(_HOME, '.hf-cache'))
 # HuggingFace 新版存储（Xet）国内镜像不代理 ⇒ 关掉它，走老 CDN 通道（否则 401）
 os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
 

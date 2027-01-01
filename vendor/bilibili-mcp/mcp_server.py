@@ -47,7 +47,8 @@ async def _throttle():
 
 # ========== 初始化 ==========
 
-CRED_FILE = Path(__file__).parent / "bili_credential.json"
+_CRED_HOME = Path(os.environ.get("BILI_DUTY_HOME") or Path(__file__).resolve().parent)
+CRED_FILE = _CRED_HOME / "bili_credential.json"
 
 mcp = FastMCP("bilibili-mcp")
 
@@ -1692,6 +1693,7 @@ async def bili_received_at_and_likes() -> str:
 import datetime as _dt
 
 DUTY_HOME = Path(os.environ.get("BILI_DUTY_HOME") or (Path.home() / ".dsh" / "bili-duty"))
+RUNTIME_HOME = Path(os.environ.get("BILI_RUNTIME_DIR") or DUTY_HOME)
 
 # 记忆/档案类 Markdown（duty.md、seen.md、comments.md、out/、digest/）的根目录。
 # 默认就是 app home；Docker 部署时可设 BILI_MEMORY_DIR=/data/memory 把它们集中到一个子目录。
@@ -1955,7 +1957,7 @@ def _transcribe_paths(bv: str):
             py = ""
     if not py:
         return None, "转写环境没装好（需要 <appHome>/.venv-asr，或在 pythonPath 指向的环境安装 faster-whisper、yt-dlp、av）", None
-    script = DUTY_HOME / "asr.py"
+    script = RUNTIME_HOME / "asr.py"
     if not script.exists():
         return None, "找不到 asr.py（家目录里没有转写脚本）", None
     out = DUTY_HOME / "tmp" / (bv + ".txt")
@@ -2303,7 +2305,7 @@ async def bili_download_pack_start(bvid: str, out_dir: str = "", lang: str = "au
     bv = str(bvid or "").strip()
     if not re.fullmatch(r"BV[0-9A-Za-z]{10}", bv):
         return json.dumps({"ok": False, "error": "参数不对：要给正确的 BV 号（BV + 10 位字母数字）"}, ensure_ascii=False)
-    script = DUTY_HOME / "pack.py"
+    script = RUNTIME_HOME / "pack.py"
     if not script.exists():
         return json.dumps({"ok": False, "error": "找不到打包脚本：" + str(script)}, ensure_ascii=False)
     try:

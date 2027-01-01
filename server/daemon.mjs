@@ -32,7 +32,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveAppHome } from '../lib/app-home.mjs'
 import { loadConfig, normalizeConfig, saveConfig } from '../lib/config-store.mjs'
-import { ensureCharter, ensureHomeFiles } from '../lib/state.mjs'
+import { cleanupLegacyRuntimeFiles, ensureCharter } from '../lib/state.mjs'
 import { defaultMemoryDir, ensureMemoryLayout, migrateLegacyMemoryLayout, personaDirOf } from '../lib/memory-layout.mjs'
 import { createBilibiliCore } from '../lib/bilibili-core.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
@@ -64,6 +64,8 @@ import { loadCred } from '../lib/dm.mjs'
 import { loginPoll, loginStart, renderQrPng, saveCredential } from '../lib/login.mjs'
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PACKAGE_MCP_SERVER = path.join(PACKAGE_ROOT, 'vendor', 'bilibili-mcp', 'mcp_server.py')
+const PACKAGE_PY_LIB_DIR = path.join(PACKAGE_ROOT, 'lib')
 const require = createRequire(import.meta.url)
 const pkg = (() => {
   try { return require('../package.json') } catch { return { version: '0.0.0' } }
@@ -517,8 +519,8 @@ function credentialPresent(appHome) {
   try { return Boolean(loadCred(appHome)) } catch { return false }
 }
 
-function runtimeScriptPresent(appHome) {
-  return existsSync(path.join(appHome, 'mcp_server.py'))
+function runtimeScriptPresent() {
+  return existsSync(PACKAGE_MCP_SERVER)
 }
 
 function asrInstalledOf(configStore) {
@@ -722,7 +724,7 @@ export function createDaemonDiagnostics({
     items.push({
       name: 'runtime scripts',
       ok: scriptOk,
-      detail: scriptOk ? 'mcp_server.py is staged in app home' : 'mcp_server.py is missing',
+      detail: scriptOk ? 'bundled mcp_server.py is available' : 'bundled mcp_server.py is missing',
       fix: scriptOk ? '' : 'restart the daemon to stage runtime scripts',
     })
     const credOk = home ? credentialPresent(home) : false
@@ -1086,7 +1088,7 @@ export async function startDaemon(options = {}) {
     if (typeof token === 'string' && token.trim()) secretValues.add(token.trim())
 
     // 3. 铺运行脚本到 appHome；值班章程（记忆/人设 Markdown）铺到 memoryDir。
-    ensureHomeFiles(PACKAGE_ROOT, home, (message) => safeLogger.debug(message))
+    cleanupLegacyRuntimeFiles(home)
     ensureCharter(PACKAGE_ROOT, home, (message) => safeLogger.info(message), memoryDir)
     const charterFile = path.join(personaDirOf(memoryDir), 'duty.md')
     const hasCharter = existsSync(charterFile)
@@ -1116,6 +1118,7 @@ export async function startDaemon(options = {}) {
     Object.assign(childEnv, {
       BILI_DUTY_HOME: home,
       BILI_MEMORY_DIR: memoryDir,
+      BILI_RUNTIME_DIR: PACKAGE_PY_LIB_DIR,
       BILI_MCP_TOOLS: BILI_CORE_TOOLS.join(','),
       PYTHONUTF8: '1',
       PYTHONIOENCODING: 'utf-8',
@@ -1128,7 +1131,7 @@ export async function startDaemon(options = {}) {
       pythonCommand: typeof initialConfig.pythonPath === 'string' && initialConfig.pythonPath.trim()
         ? initialConfig.pythonPath.trim()
         : 'python',
-      serverScript: path.join(home, 'mcp_server.py'),
+      serverScript: PACKAGE_MCP_SERVER,
       cwd: home,
       env: childEnv,
       log: (message) => safeLogger.debug(message),

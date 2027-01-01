@@ -178,11 +178,12 @@ test('daemon starts on an ephemeral loopback port and MCP tool calls reach compo
   assert.ok(started.setupHints.some((line) => line.includes('mcp-stdio')))
   assert.equal(started.setupHints.some((line) => /sk-/i.test(line)), false)
 
-  // Runtime scripts are staged into appHome (never read from package dir at runtime).
-  assert.equal(existsSync(path.join(appHome, 'mcp_server.py')), true)
-  assert.equal(existsSync(path.join(appHome, 'asr.py')), true)
-  assert.equal(existsSync(path.join(appHome, 'favops.py')), true)
+  // Runtime scripts run directly from the package; appHome only contains user data/docs.
+  assert.equal(existsSync(path.join(appHome, 'mcp_server.py')), false)
+  assert.equal(existsSync(path.join(appHome, 'asr.py')), false)
+  assert.equal(existsSync(path.join(appHome, 'favops.py')), false)
   assert.equal(existsSync(path.join(appHome, 'memory', 'persona', 'duty.md')), true)
+  assert.equal(existsSync(path.join(appHome, 'memory', 'semantic')), true)
 
   const token = loadOrCreateLocalToken({ appHome })
   assert.equal(JSON.stringify(started).includes(token), false)

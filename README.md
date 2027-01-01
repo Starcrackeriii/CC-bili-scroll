@@ -204,14 +204,13 @@ claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
 { "patch": { "perDay": 6, "providerSupportsImages": true } }
 ```
 
-app home（默认位置见「[手动安装 Python 依赖](#install-python)」）里主要包括：
+app home（默认位置见「[手动安装 Python 依赖](#install-python)」）里只放用户数据与可编辑文档；运行时脚本（`mcp_server.py` / `asr.py` / `pack.py` / `favops.py`）随包/镜像发布，不会复制到共享目录。首次启动会自动创建记忆目录骨架并把值班章程模板铺为 `memory/persona/duty.md`（之后你的修改会保留并生效）。主要包括：
 
 ```text
 <appHome>/
   config.json                 # 普通设置（不含明文密钥）
   bili_credential.json        # B 站登录凭证（仅当前用户可读；由扫码登录写入）
-  secrets/local-token         # 本地 MCP bearer 令牌（daemon/桥接内部使用，绝不打印）
-  mcp_server.py / asr.py / pack.py / favops.py   # daemon 启动时铺好的运行时脚本
+  secrets/local-token         # 本地 MCP bearer 令牌（daemon/桥接内部使用，绝不打印；或用 BILI_LOCAL_TOKEN 环境变量）
   state/service.lock          # 单实例进程锁（运行期，不属于记忆）
   tmp/                        # 转写结果、下载打包任务状态（tmp/packs/）
   memory/                     # 统一记忆根（BILI_MEMORY_DIR，默认 <appHome>/memory）

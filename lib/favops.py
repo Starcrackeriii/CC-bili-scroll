@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # 凭证找两处：优先**当前工作目录**（宿主 spawn 时 cwd = 插件家，凭证就在那儿），
 # 退回脚本旁边（脚本被铺到插件家后两者一致）
 CRED_CANDIDATES = [
+    os.path.join(os.environ.get('BILI_DUTY_HOME') or '', 'bili_credential.json'),
     os.path.join(os.getcwd(), 'bili_credential.json'),
     os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bili_credential.json'),
 ]
