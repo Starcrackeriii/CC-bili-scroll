@@ -520,6 +520,34 @@ test('daily quota stops auto rounds when report picks or persisted picks reach p
   })
 })
 
+test('auto rounds split perDay into per-window targets: first floor(n/m), last floor(n/m)+remainder', async () => {
+  await withWorld({ now: MONDAY_NOON, cfg: { perDay: 11 } }, async (world) => {
+    const calls = []
+    world.dutyAgent.runDuty = async (input) => {
+      calls.push(input)
+      world.dutyCalls.push(input)
+      world.stateStore.appendReport({ day: world.time.day(), text: `### BV1aaaaaaaaa\nround ${calls.length}\n` })
+      return { state: 'completed', summary: 'ok', error: null, taskId: input.taskId }
+    }
+    let out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'noon')
+    await world.service.waitForIdle()
+    assert.equal(calls[0].roundIndex, 1)
+    assert.equal(calls[0].roundTotal, 2)
+    assert.equal(calls[0].roundTarget, 5)
+
+    world.time.set('2026-11-09T10:05:00.000Z')
+    out = await world.service.tick()
+    assert.equal(out.action, 'ran')
+    assert.equal(out.window, 'night')
+    await world.service.waitForIdle()
+    assert.equal(calls[1].roundIndex, 2)
+    assert.equal(calls[1].roundTotal, 2)
+    assert.equal(calls[1].roundTarget, 6)
+  })
+})
+
 test('reportLevel off allows only one automatic round per day and counts seen picks for quota', async () => {
   await withWorld({ now: MONDAY_NOON, cfg: { reportLevel: 'off', perDay: 5 } }, async (world) => {
     let out = await world.service.tick()
@@ -578,7 +606,7 @@ test('manual rounds respect manualCooldownMin, refresh config and are extra to a
 })
 
 test('manual round picks are accounted as manualExtra and do not consume the automatic quota', async () => {
-  await withWorld({ now: MONDAY_OFFPEAK, cfg: { perDay: 1, manualCooldownMin: 0 } }, async (world) => {
+  await withWorld({ now: MONDAY_OFFPEAK, cfg: { perDay: 2, manualCooldownMin: 0 } }, async (world) => {
     world.setConfig({ peakValley: false })
     // 手动轮里写一条挑中记录（报告是事实来源）
     world.dutyAgent.runDuty = async (input) => {

@@ -307,3 +307,10 @@ test('duty_report_append rejects videos that have not called bili_frames in this
     assert.match(f.stateStore.readReport({ day: '2026-11-07' }), new RegExp(BV))
   } finally { f.cleanup() }
 })
+
+test('auto prompt uses per-round quota target wording', () => {
+  const text = promptText({ trigger: 'auto', roundTarget: 5, roundIndex: 1, roundTotal: 2, window: 'noon' })
+  assert.match(text, /第 1\/2 个自动任务/)
+  assert.match(text, /本轮目标：挑中 5 条视频/)
+  assert.match(text, /直到挑够 5 条为止/)
+})
