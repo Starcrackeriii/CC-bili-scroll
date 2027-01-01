@@ -773,7 +773,7 @@ def _normalize_mention(text: str) -> str:
 # ========== Tool 6: 回复评论 ==========
 
 @tool()
-async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, at_name_to_mid: str = "") -> str:
+async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0) -> str:
     """
     在B站视频下发表评论或回复某条评论
 
@@ -782,7 +782,6 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, at_name
         text: 评论/回复的文本内容
         rpid: 要回复的目标评论ID（0表示发表新评论）
         root: 楼层根评论ID（回复一级评论时不用填，回复楼中楼时填根评论ID）
-        at_name_to_mid: 可选，JSON 字符串 {"昵称": uid}；带上后 B站 才会真正 @ 到并通知对方（纯文本 @ 不触发通知）
     
     Returns:
         发表结果
@@ -801,36 +800,7 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, at_name
     aid = info["aid"]
 
     try:
-        mention_map = {}
-        if isinstance(at_name_to_mid, str) and at_name_to_mid.strip():
-            try:
-                parsed_mention = json.loads(at_name_to_mid)
-                if isinstance(parsed_mention, dict):
-                    for name, uid in parsed_mention.items():
-                        if isinstance(name, str) and name.strip() and isinstance(uid, (int, str)) and str(uid).isdigit():
-                            mention_map[name.strip()] = int(uid)
-            except Exception:
-                mention_map = {}
-        # 只给正文里确实出现 @昵称 的 mention 带上 at_name_to_mid，否则不传
-        mention_map = {name: uid for name, uid in mention_map.items() if f"@{name}" in text}
-        if mention_map:
-            from bilibili_api.comment import API as _COMMENT_API
-            from bilibili_api.utils.network import Api as _BiliApi
-            data = {
-                "oid": aid,
-                "type": comment.CommentResourceType.VIDEO.value,
-                "message": text,
-                "plat": 1,
-                "statistics": {"appId": 100, "platform": 5},
-                "gaia_source": "main_web",
-                "at_name_to_mid": json.dumps(mention_map, ensure_ascii=False),
-            }
-            if rpid != 0:
-                actual_root = root if root != 0 else rpid
-                data["root"] = actual_root
-                data["parent"] = rpid
-            result = await _BiliApi(**_COMMENT_API["comment"]["send"], credential=cred).update_data(**data).result
-        elif rpid == 0:
+        if rpid == 0:
             # 发表新评论
             result = await comment.send_comment(
                 text=text,
