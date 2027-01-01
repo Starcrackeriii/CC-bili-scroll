@@ -31,7 +31,7 @@ function makeTools(calls) {
     .map((name) => ({ name, handler: handler(name) }))
 }
 
-async function startUi(t, { token = TOKEN, taskStore, tools, username, password, sessionTtlMs } = {}) {
+async function startUi(t, { token = TOKEN, taskStore, tools, memoryStore, username, password, sessionTtlMs } = {}) {
   const appHome = mkdtempSync(path.join(tmpdir(), 'webui-test-'))
   t.after(() => rmSync(appHome, { recursive: true, force: true }))
   const outDir = path.join(appHome, 'memory', 'evidence', 'out')
@@ -47,6 +47,7 @@ async function startUi(t, { token = TOKEN, taskStore, tools, username, password,
     ...(password !== undefined ? { password } : {}),
     ...(sessionTtlMs !== undefined ? { sessionTtlMs } : {}),
     appHome,
+    ...(memoryStore !== undefined ? { memoryStore } : {}),
     taskStore: taskStore || {
       list: ({ limit }) => [{ task_id: 't1', state: 'completed', kind: 'duty_round', trigger: 'manual', created_at: 'c1', updated_at: 'u1', result: { summary: 'done' }, error: null }].slice(0, limit),
     },
@@ -314,3 +315,38 @@ test('webui supports custom credentials, login method checks, and failed-login t
   assert.equal(throttled, true)
 })
 
+test('webui lists memory via /api/memory/list with type/status filters', async (t) => {
+  const items = [
+    { id: 'mem_a', type: 'semantic', status: 'active', content: 'active fact', tags: ['AI'], source: { trust: 'untrusted_content', kind: 'reflection', refs: [] }, updated_at: '2026-12-31T10:00:00Z' },
+    { id: 'mem_b', type: 'semantic', status: 'archived', content: 'old fact', tags: [], archived_reason: 'superseded_by_newer_memory', superseded_by: 'mem_a', source: { trust: 'derived_observation', kind: 'owner', refs: [] }, updated_at: '2026-12-30T10:00:00Z' },
+    { id: 'mem_c', type: 'user', status: 'active', content: 'owner pref', tags: [], source: { trust: 'user_explicit', kind: 'owner_feedback', refs: [] }, updated_at: '2026-12-31T11:00:00Z' },
+  ]
+  const { base } = await startUi(t, {
+    memoryStore: {
+      listAll: ({ types }) => (types && types.length ? items.filter((item) => types.includes(item.type)) : items),
+    },
+  })
+  const active = await (await fetch(`${base}/api/memory/list?types=user,semantic&status=active`, { headers: auth })).json()
+  assert.equal(active.ok, true)
+  assert.deepEqual(active.items.map((x) => x.id).sort(), ['mem_a', 'mem_c'])
+  const archived = await (await fetch(`${base}/api/memory/list?status=archived`, { headers: auth })).json()
+  assert.deepEqual(archived.items.map((x) => x.id), ['mem_b'])
+  assert.equal(archived.items[0].archived_reason, 'superseded_by_newer_memory')
+})
+
+test('webui serves cached report cover assets with auth and rejects bad names', async (t) => {
+  const { appHome, base } = await startUi(t)
+  const covers = path.join(appHome, 'memory', 'evidence', 'out', 'covers')
+  mkdirSync(covers, { recursive: true })
+  writeFileSync(path.join(covers, 'BV1aaaaaaaaa.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+  const unauth = await fetch(`${base}/api/report-asset?name=BV1aaaaaaaaa.jpg`)
+  assert.equal(unauth.status, 401)
+  const ok = await fetch(`${base}/api/report-asset?name=BV1aaaaaaaaa.jpg`, { headers: auth })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.headers.get('content-type'), 'image/jpeg')
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [0xff, 0xd8, 0xff, 0xe0])
+  const missing = await fetch(`${base}/api/report-asset?name=BV1bbbbbbbbb.jpg`, { headers: auth })
+  assert.equal(missing.status, 404)
+  const traversal = await fetch(`${base}/api/report-asset?name=../secrets/local-token`, { headers: auth })
+  assert.equal(traversal.status, 404)
+})

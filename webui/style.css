@@ -153,3 +153,27 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 
 .toast { position: fixed; right: 20px; bottom: 20px; background: #1f2430; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 13px; z-index: 100; max-width: min(360px, calc(100vw - 40px)); }
 .toast.error { background: #b91c1c; }
+
+/* Memory page */
+.button-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.small { font-size: 12px; }
+.memory-filter-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.chip { border: 1px solid var(--border); background: #fff; color: var(--muted); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.chip:hover { color: var(--text); border-color: #cfd4dc; }
+.chip.active { background: #fff0f4; border-color: #fecdd3; color: var(--primary-dark); }
+.memory-search-form { margin-top: 0; margin-bottom: 14px; }
+.item-card.memory-card { border-left: 3px solid #fbcfe0; }
+.item-card.memory-card.is-archived { border-left-color: #cbd5e1; background: #f8fafc; opacity: .88; }
+.item-card.compact { padding: 8px 10px; }
+.item-card.compact .item-head { margin-bottom: 0; justify-content: space-between; }
+.badge.type-badge { background: #eef2ff; color: #4338ca; }
+.badge.trust-badge { background: #f0fdf4; color: #15803d; }
+.badge.status-archived, .badge.status-superseded { background: #e5e7eb; color: #4b5563; }
+.badge.status-candidate { background: #fef3c7; color: #b45309; }
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag { font-size: 11px; color: #475569; background: #f1f5f9; border-radius: 999px; padding: 2px 8px; }
+.archive-note { font-size: 12px; color: var(--amber); margin-top: 6px; }
+
+/* Report markdown images */
+.report-cover { display: block; max-width: min(360px, 100%); height: auto; border-radius: 10px; border: 1px solid var(--border); margin: 8px 0 10px; background: #f8f9fb; }
+.markdown-body img.report-cover { max-height: 260px; object-fit: cover; width: auto; }

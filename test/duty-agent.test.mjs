@@ -55,21 +55,23 @@ test('prompt never includes persona source paths', () => {
   assert.doesNotMatch(text, /secret\/persona\.md/)
 })
 
-function fixture({ cfg = config, responses = [], asrInstalled = false, imageSupport = null, rawResults = null } = {}) {
+function fixture({ cfg = config, responses = [], asrInstalled = false, imageSupport = null, rawResults = null, onRun = null } = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-agent-test-'))
   let id = 1
   const taskStore = createTaskStore({ appHome, idFactory: () => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}` })
   const stateStore = createStateStore({ appHome })
   const calls = []
+  const biliCalls = []
   let response = 0
   const agentCore = {
     async run(input) {
       calls.push(input)
+      if (typeof onRun === 'function') await onRun(input, { stateStore, taskStore })
       return responses[response++] ?? { state: 'completed', summary: 'done', error: null, usage: null }
     },
   }
   const bilibiliCore = {
-    call: async (name, args) => ({ name, args }),
+    call: async (name, args) => { biliCalls.push({ name, args }); return { name, args } },
     callRaw: async (name, args) => (rawResults && rawResults[name]) || { json: { name, args }, images: [] },
   }
   const configStore = { get: () => ({ ...cfg, asrInstalled }) }
@@ -82,7 +84,7 @@ function fixture({ cfg = config, responses = [], asrInstalled = false, imageSupp
     clock: () => new Date('2026-11-07T12:00:00.000Z'),
     ...(imageSupport === null ? {} : { imageSupport }),
   })
-  return { appHome, duty, taskStore, stateStore, calls, cleanup: () => rmSync(appHome, { recursive: true, force: true }) }
+  return { appHome, duty, taskStore, stateStore, calls, biliCalls, cleanup: () => rmSync(appHome, { recursive: true, force: true }) }
 }
 
 function names(tools) { return tools.map((tool) => tool.name) }
@@ -208,4 +210,56 @@ test('bili_cover / bili_frames degrade honestly when Provider images are off or 
     assert.equal(framesResult.image_attached, false)
     assert.equal(framesResult.image_skip_reason, 'no_images')
   } finally { off.cleanup(); empty.cleanup() }
+})
+
+test('runDuty injects today existing report content into the model context', async () => {
+  const f = fixture()
+  try {
+    f.stateStore.appendReport({ day: '2026-11-07', text: '### BV1aaaaaaaaa\n旧的一条已写日报\n' })
+    await f.duty.runDuty({ trigger: 'auto' })
+    const text = f.calls[0].messages.map((m) => m.content).join('\n')
+    assert.match(text, /今日日报已有内容/)
+    assert.match(text, /旧的一条已写日报/)
+    assert.match(text, /不要重复挑选/)
+  } finally { f.cleanup() }
+})
+
+test('duty_report_append automatically adds and caches a cover image under each BV heading', async () => {
+  const BV = 'BV1aaaaaaaaa'
+  const f = fixture({
+    rawResults: {
+      bili_cover: { json: { ok: true, bvid: BV }, images: [{ data: Buffer.from('png-bytes').toString('base64'), mimeType: 'image/png' }] },
+    },
+  })
+  try {
+    const tools = f.duty.toolsForRun(config)
+    const report = tools.find((t) => t.name === 'duty_report_append')
+    await report.execute({ text: `### ${BV}\n**档位**：值得看\n` }, { taskId: 't-1' })
+    const content = f.stateStore.readReport({ day: '2026-11-07' })
+    assert.match(content, new RegExp(`### ${BV}\\n!\\[封面\\]\\(covers/${BV}\\.png\\)`))
+    const stored = readFileSync(join(f.appHome, 'memory', 'evidence', 'out', 'covers', `${BV}.png`), 'utf8')
+    assert.equal(stored, 'png-bytes')
+
+    // Existing image line is not duplicated.
+    await report.execute({ text: `### ${BV}\n![封面](covers/${BV}.png)\n正文\n` }, { taskId: 't-1' })
+    const again = f.stateStore.readReport({ day: '2026-11-07' })
+    assert.equal((again.match(new RegExp(`!\\[封面\\]\\(covers/${BV}\\.png\\)`, 'g')) || []).length, 2)
+  } finally { f.cleanup() }
+})
+
+test('runDuty auto-queues a cover image DM for each newly picked video', async () => {
+  const BV = 'BV1aaaaaaaaa'
+  const cfg = { ...config, dmMode: 'only', dmUid: 42 }
+  const f = fixture({
+    cfg,
+    onRun: (_input, { stateStore }) => {
+      stateStore.appendReport({ day: '2026-11-07', text: `### ${BV}\n**档位**：值得看\n` })
+    },
+  })
+  try {
+    await f.duty.runDuty({ trigger: 'manual' })
+    const imageCall = f.biliCalls.find((call) => call.name === 'bili_send_image')
+    assert.ok(imageCall, 'expected bili_send_image call')
+    assert.deepEqual(imageCall.args, { receiver_uid: 42, bvid: BV })
+  } finally { f.cleanup() }
 })

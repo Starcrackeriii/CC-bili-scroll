@@ -1370,6 +1370,7 @@ export async function startDaemon(options = {}) {
             appHome: home,
             memoryDir,
             taskStore,
+            memoryStore,
             logger: safeLogger,
             ...(typeof env.BILI_WEBUI_USERNAME === 'string' && env.BILI_WEBUI_USERNAME.trim()
               ? { username: env.BILI_WEBUI_USERNAME.trim() }

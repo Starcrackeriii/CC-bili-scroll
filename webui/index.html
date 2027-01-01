@@ -101,44 +101,56 @@
 
       <section id="tab-memory" class="panel">
         <div id="memory-stats" class="cards"></div>
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-head">
-              <h2>记忆检索</h2>
+        <div class="card">
+          <div class="card-head">
+            <h2>记忆库</h2>
+            <div class="button-row">
+              <button id="memory-consolidate-btn" class="btn ghost" type="button">立即整合</button>
               <button id="memory-reload-btn" class="btn ghost" type="button">刷新</button>
             </div>
-            <form id="memory-search-form" class="inline-form">
-              <input id="memory-search-input" type="text" placeholder="关键词（留空列出近期记忆）" maxlength="200">
-              <select id="memory-type-select">
-                <option value="">全部类型</option>
-                <option value="user">user</option>
-                <option value="semantic">semantic</option>
-                <option value="episodic">episodic</option>
-                <option value="procedural">procedural</option>
-                <option value="persona">persona</option>
-              </select>
-              <button class="btn" type="submit">搜索</button>
-            </form>
-            <div id="memory-results" class="item-list"></div>
           </div>
+          <div class="memory-filter-tabs" id="memory-filter-tabs">
+            <button type="button" class="chip active" data-filter="core">核心记忆</button>
+            <button type="button" class="chip" data-filter="user">主人</button>
+            <button type="button" class="chip" data-filter="semantic">知识</button>
+            <button type="button" class="chip" data-filter="procedural">技能</button>
+            <button type="button" class="chip" data-filter="persona">人格</button>
+            <button type="button" class="chip" data-filter="episodic">情景事件</button>
+            <button type="button" class="chip" data-filter="archived">已归档</button>
+            <button type="button" class="chip" data-filter="candidate">候选区</button>
+          </div>
+          <form id="memory-search-form" class="inline-form memory-search-form">
+            <input id="memory-search-input" type="text" placeholder="搜索记忆关键词（清空后按当前分类展示）" maxlength="200">
+            <select id="memory-type-select">
+              <option value="">全部类型</option>
+              <option value="user">主人记忆</option>
+              <option value="semantic">知识</option>
+              <option value="procedural">技能</option>
+              <option value="persona">人格</option>
+              <option value="episodic">情景事件</option>
+            </select>
+            <button class="btn primary" type="submit">搜索</button>
+          </form>
+          <div id="memory-results" class="item-list"></div>
+        </div>
+        <div class="grid-2">
           <div class="card">
             <h2>主人画像（USER.md）</h2>
             <pre id="memory-profile" class="result-box"></pre>
           </div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>候选记忆审核</h2>
-            <button id="memory-consolidate-btn" class="btn ghost" type="button">立即整合</button>
+          <div class="card">
+            <div class="card-head">
+              <h2>候选区（可选暂存）</h2>
+            </div>
+            <p class="muted small">记忆默认自动生效并自动归档矛盾旧记忆；仅显式暂存的条目会出现在这里。</p>
+            <div id="memory-candidates" class="item-list"></div>
+            <hr>
+            <div class="card-head">
+              <h2>快照</h2>
+              <button id="memory-snapshot-btn" class="btn small" type="button">创建快照</button>
+            </div>
+            <div id="memory-snapshots" class="item-list"></div>
           </div>
-          <div id="memory-candidates" class="item-list"></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>快照</h2>
-            <button id="memory-snapshot-btn" class="btn" type="button">创建快照</button>
-          </div>
-          <div id="memory-snapshots" class="item-list"></div>
         </div>
       </section>
 

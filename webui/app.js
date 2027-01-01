@@ -6,6 +6,8 @@
     tab: 'overview',
     config: null,
     reportDay: '',
+    memoryFilter: 'core',
+    memoryQuery: '',
     loginKey: null,
     loginTimer: null,
     toastTimer: null,
@@ -40,6 +42,10 @@
 
   function inlineMd(text) {
     let s = escapeHtml(text)
+    s = s.replace(/!\[([^\]]*)\]\((covers\/BV[0-9A-Za-z]{10}\.(?:jpg|jpeg|png|webp))\)/g, (m, alt, file) => {
+      const name = file.slice('covers/'.length)
+      return `<img class="report-cover" src="/api/report-asset?name=${encodeURIComponent(name)}" alt="${alt || '封面'}" loading="lazy">`
+    })
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
@@ -469,23 +475,36 @@
 
   // ── Memory ──────────────────────────────────────────────────────────────
 
+  const MEMORY_TYPE_LABELS = { user: '主人记忆', semantic: '知识', episodic: '情景事件', procedural: '技能', persona: '人格' }
+  const MEMORY_TRUST_LABELS = {
+    untrusted_content: '视频来源 · 仅参考',
+    derived_observation: '观察归纳',
+    verified_outcome: '运行结果',
+    user_explicit: '主人明确',
+    system_authoritative: '系统权威',
+  }
+  const MEMORY_STATUS_LABELS = { active: '生效中', archived: '已归档', superseded: '已被取代', candidate: '候选', deleted: '已删除' }
+
   function memoryItemCard(item, actions = []) {
     const head = [
-      el('span', { class: 'badge', text: item.type || 'memory' }),
-      item.status ? el('span', { class: 'badge', text: item.status }) : null,
-      item.source && item.source.trust ? el('span', { class: 'badge', text: item.source.trust }) : null,
+      el('span', { class: 'badge type-badge', text: MEMORY_TYPE_LABELS[item.type] || item.type || '记忆' }),
+      item.status && item.status !== 'active' ? el('span', { class: `badge status-${item.status}`, text: MEMORY_STATUS_LABELS[item.status] || item.status }) : null,
+      item.source && item.source.trust ? el('span', { class: 'badge trust-badge', text: MEMORY_TRUST_LABELS[item.source.trust] || item.source.trust }) : null,
     ]
-    const metaParts = []
-    if (item.id) metaParts.push(`id: ${item.id}`)
-    if (typeof item.confidence === 'number') metaParts.push(`confidence ${item.confidence}`)
-    if (typeof item.importance === 'number') metaParts.push(`importance ${item.importance}`)
-    if (Array.isArray(item.tags) && item.tags.length) metaParts.push(`tags: ${item.tags.join(', ')}`)
-    if (item.evaluation && item.evaluation.ok === false) metaParts.push(`评测未通过: ${(item.evaluation.checks || []).filter((c) => !c.ok).map((c) => c.name).join(', ')}`)
-    if (item.updated_at) metaParts.push(item.updated_at)
-    return el('div', { class: 'item-card' },
+    const meta = []
+    if (typeof item.confidence === 'number') meta.push(`置信度 ${item.confidence}`)
+    if (typeof item.importance === 'number') meta.push(`重要度 ${item.importance}`)
+    if (item.updated_at || item.created_at) meta.push(String(item.updated_at || item.created_at).slice(0, 10))
+    const tags = Array.isArray(item.tags) ? item.tags : []
+    const archiveNote = item.status === 'archived' || item.status === 'superseded'
+      ? el('div', { class: 'archive-note', text: `归档原因：${item.archived_reason === 'superseded_by_newer_memory' ? '被更新的记忆取代' : (item.archived_reason || '自动归档')}` })
+      : null
+    return el('div', { class: `item-card memory-card ${item.status === 'archived' || item.status === 'superseded' ? 'is-archived' : ''}` },
       el('div', { class: 'item-head' }, head),
       el('div', { class: 'item-content', text: item.content || '' }),
-      metaParts.length ? el('div', { class: 'item-meta', text: metaParts.join(' · ') }) : null,
+      tags.length ? el('div', { class: 'tag-list' }, tags.map((tag) => el('span', { class: 'tag', text: `#${tag}` }))) : null,
+      archiveNote,
+      el('div', { class: 'item-meta', text: meta.join(' · ') }),
       actions.length ? el('div', { class: 'item-actions' }, actions) : null)
   }
 
@@ -499,10 +518,10 @@
     const cards = []
     for (const type of ['user', 'semantic', 'episodic', 'procedural', 'persona']) {
       const c = counts[type] || {}
-      cards.push(statCard(type, String(c.active ?? 0), `共 ${c.total ?? 0} 条`))
+      cards.push(statCard(MEMORY_TYPE_LABELS[type] || type, String(c.active ?? 0), `共 ${c.total ?? 0} 条`))
     }
-    cards.push(statCard('候选待审核', String(stats.candidates ?? 0), stats.memoryDir || ''))
-    cards.push(statCard('索引大小', `${stats.indexBytes ?? 0} B`, 'memory/INDEX.md'))
+    cards.push(statCard('待审核候选', String(stats.candidates ?? 0), '自动生效模式下通常为 0'))
+    cards.push(statCard('索引', `${stats.indexBytes ?? 0} B`, 'memory/INDEX.md'))
     box.replaceChildren(...cards)
   }
 
@@ -519,14 +538,53 @@
       : errorMessage(profile, '读取失败')
     renderMemoryCandidates(candidates)
     renderMemorySnapshots(snapshots)
-    await searchMemory()
+    await loadMemoryList()
+  }
+
+  async function loadMemoryList() {
+    const box = $('#memory-results')
+    const query = state.memoryQuery
+    let items = []
+    let errorText = ''
+    if (query) {
+      const params = new URLSearchParams()
+      params.set('q', query)
+      params.set('limit', '30')
+      const type = $('#memory-type-select').value
+      if (type) params.set('type', type)
+      const data = await api(`/api/memory/search?${params.toString()}`)
+      if (data.ok === false) errorText = errorMessage(data, '检索失败')
+      else items = Array.isArray(data.items) ? data.items : []
+    } else {
+      const filter = state.memoryFilter
+      const params = new URLSearchParams()
+      let status = 'active'
+      if (filter === 'core') params.set('types', 'user,semantic,procedural,persona')
+      else if (filter === 'archived') status = 'archived'
+      else if (filter === 'candidate') status = 'candidate'
+      else params.set('types', filter)
+      params.set('status', status)
+      params.set('limit', '100')
+      const data = await api(`/api/memory/list?${params.toString()}`)
+      if (data.ok === false) errorText = errorMessage(data, '读取记忆失败')
+      else items = Array.isArray(data.items) ? data.items : []
+    }
+    if (errorText) {
+      box.replaceChildren(el('div', { class: 'empty', text: errorText }))
+      return
+    }
+    if (!items.length) {
+      box.replaceChildren(el('div', { class: 'empty', text: query ? '没有匹配的记忆' : '这个分类下暂无记忆' }))
+      return
+    }
+    box.replaceChildren(...items.map((item) => memoryItemCard(item)))
   }
 
   function renderMemoryCandidates(data) {
     const box = $('#memory-candidates')
     const items = data && Array.isArray(data.items) ? data.items : []
     if (!items.length) {
-      box.replaceChildren(el('div', { class: 'empty', text: (data && data.ok === false) ? errorMessage(data, '读取失败') : '没有待审核的候选记忆' }))
+      box.replaceChildren(el('div', { class: 'empty', text: (data && data.ok === false) ? errorMessage(data, '读取失败') : '暂无暂存候选' }))
       return
     }
     box.replaceChildren(...items.map((item) => memoryItemCard(item, [
@@ -560,11 +618,11 @@
     }
     box.replaceChildren(...items.map((item) => {
       const name = typeof item === 'string' ? item : (item.snapshot || item.file || item.name || '')
-      const meta = typeof item === 'string' ? '' : pretty(item)
-      return el('div', { class: 'item-card' },
-        el('div', { class: 'item-head' }, el('span', { class: 'badge', text: name || 'snapshot' })),
-        meta ? el('div', { class: 'item-meta', text: meta }) : null,
-        el('div', { class: 'item-actions' },
+      const date = typeof item === 'object' && item ? (item.created_at || item.at || '') : ''
+      return el('div', { class: 'item-card compact' },
+        el('div', { class: 'item-head' },
+          el('span', { class: 'badge', text: name || 'snapshot' }),
+          date ? el('span', { class: 'muted small', text: String(date).slice(0, 19).replace('T', ' ') }) : null,
           el('button', {
             class: 'btn small danger', type: 'button', text: '回滚',
             onclick: () => rollbackSnapshot(name),
@@ -603,20 +661,16 @@
 
   async function searchMemory(event) {
     if (event) event.preventDefault()
-    const q = $('#memory-search-input').value.trim()
-    const type = $('#memory-type-select').value
-    const params = new URLSearchParams()
-    if (q) params.set('q', q)
-    if (type) params.set('type', type)
-    params.set('limit', '20')
-    const data = await api(`/api/memory/search?${params.toString()}`)
-    const box = $('#memory-results')
-    const items = data && Array.isArray(data.items) ? data.items : []
-    if (!items.length) {
-      box.replaceChildren(el('div', { class: 'empty', text: data && data.ok === false ? errorMessage(data, '检索失败') : '没有匹配的记忆' }))
-      return
-    }
-    box.replaceChildren(...items.map((item) => memoryItemCard(item)))
+    state.memoryQuery = $('#memory-search-input').value.trim()
+    await loadMemoryList()
+  }
+
+  function setMemoryFilter(filter) {
+    state.memoryFilter = filter
+    state.memoryQuery = ''
+    $('#memory-search-input').value = ''
+    $$('#memory-filter-tabs .chip').forEach((chip) => chip.classList.toggle('active', chip.dataset.filter === filter))
+    loadMemoryList().catch(handleError)
   }
 
   // ── Login ───────────────────────────────────────────────────────────────
@@ -725,6 +779,10 @@
     $('#config-reload-btn').addEventListener('click', () => loadConfig().catch(handleError))
     $('#config-save-btn').addEventListener('click', saveConfig)
     $('#memory-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
+    $('#memory-filter-tabs').addEventListener('click', (event) => {
+      const chip = event.target.closest('.chip')
+      if (chip) setMemoryFilter(chip.dataset.filter)
+    })
     $('#memory-search-form').addEventListener('submit', (event) => { searchMemory(event).catch(handleError) })
     $('#memory-snapshot-btn').addEventListener('click', createSnapshot)
     $('#memory-consolidate-btn').addEventListener('click', consolidateMemory)

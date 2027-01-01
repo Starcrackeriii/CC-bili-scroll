@@ -14,7 +14,7 @@ const OWNER_UID = 700
 const OTHER_UID = 999
 const SECRET_DM_TEXT = 'SECRET-DM-TOKEN 主人的私信正文'
 const DM_READ_TOOLS = ['bili_search', 'bili_video_info', 'bili_comments', 'bili_subtitle', 'bili_danmaku', 'bili_cover', 'bili_frames']
-const DM_TOOL_NAMES = ['bili_send_message', ...DM_READ_TOOLS, 'bili_query_up', 'bili_follow_up']
+const DM_TOOL_NAMES = ['bili_send_message', 'bili_send_image', ...DM_READ_TOOLS, 'bili_query_up', 'bili_follow_up']
 
 const baseConfig = {
   keywords: [], perDay: 5, manualMax: 3, reportLevel: 'full',
@@ -217,7 +217,7 @@ test('DM tool registry exposes only the fixed-recipient private-message tool', a
     assert.equal(f.biliCalls.length, before)
 
     // Public search/comment tools are never part of the DM registry.
-    for (const forbidden of ['bili_recommend', 'bili_reply', 'bili_send_image', 'bili_download_pack_start', 'duty_report_append', 'read_file', 'write_file', 'bash']) {
+    for (const forbidden of ['bili_recommend', 'bili_reply', 'bili_download_pack_start', 'duty_report_append', 'read_file', 'write_file', 'bash']) {
       assert.equal(tools.some((entry) => entry.name === forbidden), false)
     }
   } finally { f.cleanup() }
@@ -730,7 +730,7 @@ test('DM read-only tools call B站 core and fail closed when owner gate is off',
     const byName = (name) => tools.find((tool) => tool.name === name)
     assert.ok(byName('bili_search'))
     assert.equal(byName('bili_reply'), undefined)
-    assert.equal(byName('bili_send_image'), undefined)
+    assert.ok(byName('bili_send_image'))
     assert.equal(byName('bili_download_pack_start'), undefined)
 
     const search = byName('bili_search')
