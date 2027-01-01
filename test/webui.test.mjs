@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { createWebUiHandler } from '../lib/webui.mjs'
+
+const TOKEN = 'test-local-token-0123456789abcdef'
+
+function ok(value) {
+  return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: false }
+}
+
+function makeTools(calls) {
+  const handler = (name) => async (args) => {
+    calls.push({ name, args })
+    if (name === 'bili_status') return ok({ ok: true, version: '9.9.9', provider: { configured: true } })
+    if (name === 'bili_selfcheck') return ok({ ok: true, items: [{ name: 'config', ok: true, detail: 'ok' }] })
+    if (name === 'bili_config_get') return ok({ ok: true, config: { perDay: 5, peakValley: false } })
+    if (name === 'bili_config_update') return ok({ ok: true, applied: args.patch || {}, rejected: [], config: { perDay: 5, peakValley: false, ...(args.patch || {}) } })
+    if (name === 'bili_triple') return ok({ ok: true, bvid: args.bvid })
+    if (name === 'bili_report_get') return ok({ ok: true, day: args.day, exists: true, content: '# 日报' })
+    if (name === 'bili_task_cancel') return ok({ ok: true, taskId: args.taskId })
+    if (name === 'bili_login_poll') return ok({ ok: true, state: 'waiting' })
+    return ok({ ok: true, tool: name, args })
+  }
+  return ['bili_status', 'bili_selfcheck', 'bili_whoami', 'bili_config_get', 'bili_config_update', 'bili_run_start',
+    'bili_task_cancel', 'bili_report_get', 'bili_memory_stats', 'bili_memory_profile', 'bili_memory_search',
+    'bili_memory_candidates', 'bili_memory_review', 'bili_memory_snapshots', 'bili_memory_snapshot',
+    'bili_memory_rollback', 'bili_memory_consolidate', 'bili_triple', 'bili_login_start', 'bili_login_poll']
+    .map((name) => ({ name, handler: handler(name) }))
+}
+
+async function startUi(t, { token = TOKEN, taskStore, tools } = {}) {
+  const appHome = mkdtempSync(path.join(tmpdir(), 'webui-test-'))
+  t.after(() => rmSync(appHome, { recursive: true, force: true }))
+  const outDir = path.join(appHome, 'memory', 'evidence', 'out')
+  mkdirSync(outDir, { recursive: true })
+  writeFileSync(path.join(outDir, '2026-12-30.md'), '# 日报\n')
+  writeFileSync(path.join(outDir, '2026-12-29.md'), '# 日报\n')
+  writeFileSync(path.join(outDir, 'notes.txt'), 'ignored')
+  const calls = []
+  const handler = createWebUiHandler({
+    token,
+    toolDefinitions: tools || makeTools(calls),
+    appHome,
+    taskStore: taskStore || {
+      list: ({ limit }) => [{ task_id: 't1', state: 'completed', kind: 'duty_round', trigger: 'manual', created_at: 'c1', updated_at: 'u1', result: { summary: 'done' }, error: null }].slice(0, limit),
+    },
+  })
+  const server = http.createServer((req, res) => {
+    if (handler(req, res)) return
+    res.statusCode = 404
+    res.end('fallthrough')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const port = server.address().port
+  return { appHome, calls, base: `http://127.0.0.1:${port}`, port }
+}
+
+const auth = { Authorization: `Bearer ${TOKEN}` }
+
+test('webui serves static shell without auth and protects API with bearer token', async (t) => {
+  const { base } = await startUi(t)
+
+  const page = await fetch(`${base}/ui`)
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('content-type'), /text\/html/)
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/)
+  assert.match(await page.text(), /awesome-bilibili-bot/)
+
+  assert.equal((await fetch(`${base}/ui/app.js`)).status, 200)
+  assert.equal((await fetch(`${base}/ui/style.css`)).status, 200)
+  assert.equal((await fetch(`${base}/ui/../secrets/local-token`)).status, 404)
+
+  const missing = await fetch(`${base}/api/overview`)
+  assert.equal(missing.status, 401)
+  const wrong = await fetch(`${base}/api/overview`, { headers: { Authorization: 'Bearer wrong-token-0123456789' } })
+  assert.equal(wrong.status, 403)
+
+  const okRes = await fetch(`${base}/api/overview`, { headers: auth })
+  assert.equal(okRes.status, 200)
+  const body = await okRes.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.status.version, '9.9.9')
+
+  const fallthrough = await fetch(`${base}/something-else`)
+  assert.equal(fallthrough.status, 404)
+  assert.equal(await fallthrough.text(), 'fallthrough')
+})
+
+test('webui api routes call validated tools and handle body errors', async (t) => {
+  const { base, calls } = await startUi(t)
+
+  const patch = await fetch(`${base}/api/config`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patch: { perDay: 3 } }),
+  })
+  assert.deepEqual((await patch.json()).applied, { perDay: 3 })
+  assert.deepEqual(calls.at(-1), { name: 'bili_config_update', args: { patch: { perDay: 3 } } })
+
+  const triple = await fetch(`${base}/api/triple`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
+  })
+  assert.equal((await triple.json()).bvid, 'BV1aaaaaaaaa')
+  assert.deepEqual(calls.at(-1), { name: 'bili_triple', args: { bvid: 'BV1aaaaaaaaa' } })
+
+  const badJson = await fetch(`${base}/api/triple`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{bad',
+  })
+  assert.equal(badJson.status, 400)
+
+  const tooLarge = await fetch(`${base}/api/triple`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ bvid: 'x'.repeat(300 * 1024) }),
+  })
+  assert.equal(tooLarge.status, 413)
+
+  const wrongMethod = await fetch(`${base}/api/triple`, { headers: auth })
+  assert.equal(wrongMethod.status, 405)
+
+  const unknown = await fetch(`${base}/api/nope`, { headers: auth })
+  assert.equal(unknown.status, 404)
+
+  const reports = await (await fetch(`${base}/api/reports`, { headers: auth })).json()
+  assert.deepEqual(reports.items, ['2026-12-30', '2026-12-29'])
+
+  const report = await (await fetch(`${base}/api/report?day=2026-12-30`, { headers: auth })).json()
+  assert.equal(report.day, '2026-12-30')
+
+  const tasks = await (await fetch(`${base}/api/tasks`, { headers: auth })).json()
+  assert.equal(tasks.count, 1)
+  assert.equal(tasks.items[0].summary, 'done')
+
+  const poll = await fetch(`${base}/api/login/poll`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: 'abc' }),
+  })
+  assert.equal((await poll.json()).state, 'waiting')
+})
+
+test('webui returns structured service_unavailable when a tool is missing', async (t) => {
+  const { base } = await startUi(t, { tools: [] })
+  const res = await fetch(`${base}/api/triple`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
+  })
+  const body = await res.json()
+  assert.equal(body.ok, false)
+  assert.equal(body.error.code, 'service_unavailable')
+})
+
+test('daemon serves WebUI and full tool-backed API even with MCP router-only exposure', async (t) => {
+  const { startDaemon } = await import('../server/daemon.mjs')
+  const { saveConfig } = await import('../lib/config-store.mjs')
+  const { loadOrCreateLocalToken } = await import('../lib/local-auth.mjs')
+  const appHome = mkdtempSync(path.join(tmpdir(), 'webui-daemon-'))
+  t.after(() => rmSync(appHome, { recursive: true, force: true }))
+  saveConfig(appHome, { providerBaseUrl: 'https://api.example.test/v1', providerModel: 'test-model' })
+  const coreCalls = []
+  const core = {
+    async start() {},
+    stop() {},
+    async call(name, args) {
+      coreCalls.push({ name, args })
+      if (name === 'bili_triple') return { ok: true, bvid: args.bvid, result: { like: true, coin: true, fav: true } }
+      return { ok: true, name, args }
+    },
+    async callRaw() { return { json: { ok: true }, images: [] } },
+  }
+  const started = await startDaemon({
+    appHome,
+    env: { BILI_DAEMON_PORT: '0', BILI_MCP_ROUTER_ONLY: '1' },
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    bilibiliCore: core,
+    clock: () => new Date(2026, 10, 7, 12, 0, 0),
+  })
+  t.after(() => started.stop('test'))
+  const token = loadOrCreateLocalToken({ appHome })
+  assert.match(started.webUiUrl, /\/ui$/)
+  assert.ok(started.setupHints.some((line) => line.includes('/ui')))
+
+  const pub = await fetch(started.webUiUrl.replace(/\/$/, ''))
+  assert.equal(pub.status, 200)
+  assert.match(await pub.text(), /管理面板/)
+
+  const unauth = await fetch(`http://127.0.0.1:${started.port}/api/overview`)
+  assert.equal(unauth.status, 401)
+  const headers = { Authorization: `Bearer ${token}` }
+  const overview = await fetch(`http://127.0.0.1:${started.port}/api/overview`, { headers })
+  assert.equal(overview.status, 200)
+  const body = await overview.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.status.version.length > 0, true)
+  assert.ok(Array.isArray(body.selfcheck.items))
+
+  const tripleRes = await fetch(`http://127.0.0.1:${started.port}/api/triple`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
+  })
+  assert.equal((await tripleRes.json()).ok, true)
+  assert.equal(coreCalls.at(-1).name, 'bili_triple')
+})

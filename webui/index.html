@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>awesome-bilibili-bot · 管理面板</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <div id="login-view" class="login-screen">
+    <form id="login-form" class="login-card" autocomplete="off">
+      <div class="login-badge">bili</div>
+      <h1>awesome-bilibili-bot</h1>
+      <p class="muted">输入本地令牌进入管理面板</p>
+      <label class="field-label" for="token-input">访问令牌</label>
+      <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="local-token">
+      <button type="submit" class="btn primary wide">进入管理面板</button>
+      <p class="hint">令牌位于 app home 的 <code>secrets/local-token</code>（Docker 部署在宿主机共享目录下同路径）。</p>
+      <p id="login-error" class="error-text" role="alert"></p>
+    </form>
+  </div>
+
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">bili</span>
+        <div>
+          <h1>awesome-bilibili-bot</h1>
+          <p id="header-sub" class="muted">管理面板</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="refresh-btn" class="btn ghost" type="button">刷新</button>
+        <button id="logout-btn" class="btn ghost" type="button">退出</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="overview" class="tab active" type="button">概览</button>
+      <button data-tab="reports" class="tab" type="button">日报</button>
+      <button data-tab="tasks" class="tab" type="button">任务</button>
+      <button data-tab="config" class="tab" type="button">配置</button>
+      <button data-tab="memory" class="tab" type="button">记忆</button>
+      <button data-tab="login" class="tab" type="button">扫码登录</button>
+    </nav>
+
+    <main>
+      <section id="tab-overview" class="panel active">
+        <div id="overview-cards" class="cards"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h2>快捷操作</h2>
+            <div class="action-row">
+              <div>
+                <h3>手动刷一轮</h3>
+                <p class="muted">触发一次内置 Agent Core 值班轮（与自动轮共用互斥锁）。</p>
+              </div>
+              <button id="run-btn" class="btn primary" type="button">开始</button>
+            </div>
+            <hr>
+            <div class="action-row">
+              <div>
+                <h3>一键三连</h3>
+                <p class="muted">给指定 BV 视频点赞 + 投币 + 收藏（写操作，仅手动触发）。</p>
+              </div>
+            </div>
+            <form id="triple-form" class="inline-form">
+              <input id="triple-bvid" type="text" placeholder="BV1xxxxxxxxx" spellcheck="false" autocomplete="off">
+              <button class="btn" type="submit">一键三连</button>
+            </form>
+            <pre id="triple-result" class="result-box" hidden></pre>
+          </div>
+          <div class="card">
+            <h2>自检</h2>
+            <div id="selfcheck-list" class="check-list"></div>
+          </div>
+        </div>
+        <details class="card raw-card">
+          <summary>原始状态数据</summary>
+          <pre id="overview-raw" class="result-box"></pre>
+        </details>
+      </section>
+
+      <section id="tab-reports" class="panel">
+        <div class="split">
+          <aside class="card report-list-card">
+            <h2>日报列表</h2>
+            <div id="report-list" class="list"></div>
+          </aside>
+          <article class="card report-view">
+            <div id="report-title" class="report-title muted">选择一份日报</div>
+            <div id="report-content" class="markdown-body"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="tab-tasks" class="panel">
+        <div class="card">
+          <div class="card-head">
+            <h2>任务记录</h2>
+            <button id="tasks-refresh-btn" class="btn ghost" type="button">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>状态</th><th>类型</th><th>触发</th><th>创建时间</th><th>更新时间</th><th>摘要 / 错误</th><th></th></tr></thead>
+              <tbody id="tasks-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-config" class="panel">
+        <div class="card">
+          <div class="card-head">
+            <h2>配置管理</h2>
+            <div class="button-row">
+              <button id="config-reload-btn" class="btn ghost" type="button">重新加载</button>
+              <button id="config-save-btn" class="btn primary" type="button">保存更改</button>
+            </div>
+          </div>
+          <p class="muted">密钥类字段不会也不允许保存在配置中（请通过环境变量 / <code>.env</code> 提供）。</p>
+          <p id="config-status" class="status-text"></p>
+          <div id="config-form"></div>
+        </div>
+      </section>
+
+      <section id="tab-memory" class="panel">
+        <div id="memory-stats" class="cards"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h2>记忆检索</h2>
+              <button id="memory-reload-btn" class="btn ghost" type="button">刷新</button>
+            </div>
+            <form id="memory-search-form" class="inline-form">
+              <input id="memory-search-input" type="text" placeholder="关键词（留空列出近期记忆）" maxlength="200">
+              <select id="memory-type-select">
+                <option value="">全部类型</option>
+                <option value="user">user</option>
+                <option value="semantic">semantic</option>
+                <option value="episodic">episodic</option>
+                <option value="procedural">procedural</option>
+                <option value="persona">persona</option>
+              </select>
+              <button class="btn" type="submit">搜索</button>
+            </form>
+            <div id="memory-results" class="item-list"></div>
+          </div>
+          <div class="card">
+            <h2>主人画像（USER.md）</h2>
+            <pre id="memory-profile" class="result-box"></pre>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>候选记忆审核</h2>
+            <button id="memory-consolidate-btn" class="btn ghost" type="button">立即整合</button>
+          </div>
+          <div id="memory-candidates" class="item-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>快照</h2>
+            <button id="memory-snapshot-btn" class="btn" type="button">创建快照</button>
+          </div>
+          <div id="memory-snapshots" class="item-list"></div>
+        </div>
+      </section>
+
+      <section id="tab-login" class="panel">
+        <div class="grid-2">
+          <div class="card">
+            <h2>当前登录账号</h2>
+            <div id="whoami-box" class="result-box">加载中…</div>
+            <button id="login-refresh-btn" class="btn ghost" type="button">刷新账号状态</button>
+          </div>
+          <div class="card">
+            <h2>B 站扫码登录</h2>
+            <p class="muted">使用手机 B 站 App 扫码或打开链接确认，确认时建议选择「记住我 / 长期」。</p>
+            <button id="login-start-btn" class="btn primary" type="button">获取二维码</button>
+            <div id="login-qr-box" class="qr-box" hidden>
+              <img id="login-qr-img" alt="登录二维码" hidden>
+              <p id="login-url-text"></p>
+              <p id="login-state-text" class="status-text"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

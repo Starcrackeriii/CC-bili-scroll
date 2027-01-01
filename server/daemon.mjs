@@ -57,6 +57,7 @@ import {
 import { loadOrCreateLocalToken } from '../lib/local-auth.mjs'
 import { acquireServiceLock } from '../lib/service-lock.mjs'
 import { createAutomationService } from '../lib/automation-service.mjs'
+import { createWebUiHandler } from '../lib/webui.mjs'
 import { loadProviderConfig } from '../lib/provider-config.mjs'
 import { ProviderError, createOpenAICompatibleProvider } from '../lib/provider/openai-compatible.mjs'
 import { loadCred } from '../lib/dm.mjs'
@@ -93,6 +94,7 @@ export const BILI_CORE_TOOLS = Object.freeze([
   'bili_send_image',
   'bili_favorite_lists',
   'bili_favorite_add',
+  'bili_triple',
 ])
 
 export class DaemonError extends Error {
@@ -1351,8 +1353,23 @@ export async function startDaemon(options = {}) {
     })
     try {
       const baseHttpServerFactory = typeof opts.httpServerFactory === 'function' ? opts.httpServerFactory : http.createServer
+      const webUiHandler = opts.webui === false
+        ? null
+        : createWebUiHandler({ token, toolDefinitions: toolDefinitions.allTools || toolDefinitions, appHome: home, memoryDir, taskStore, logger: safeLogger })
       const trackingHttpServerFactory = (handler) => {
-        const server = baseHttpServerFactory(handler)
+        const routedHandler = webUiHandler
+          ? (req, res) => {
+              let handled = false
+              try {
+                handled = webUiHandler(req, res)
+              } catch {
+                handled = false
+              }
+              if (handled) return
+              return handler(req, res)
+            }
+          : handler
+        const server = baseHttpServerFactory(routedHandler)
         createdHttpServers.push(server)
         return server
       }
@@ -1404,8 +1421,10 @@ export async function startDaemon(options = {}) {
       return providerStatusFromConfig({ config: cfg, env })
     }
     const currentProvider = providerInfo()
+    const webUiUrl = `http://${httpStarted.host.includes(':') && !httpStarted.host.startsWith('[') ? `[${httpStarted.host}]` : httpStarted.host}:${httpStarted.port}/ui`
     const setupHints = [
       `MCP stdio bridge: awesome-bilibili-bot mcp-stdio (BILI_DAEMON_URL=${httpStarted.endpoint})`,
+      `WebUI: ${webUiUrl} (enter the local token from app home secrets/local-token)`,
       'local token: stored under app home secrets/local-token (never printed)',
       currentProvider.configured
         ? `provider: configured (${currentProvider.model} @ ${currentProvider.baseUrl}, images=${currentProvider.supportsImages ? 'on' : 'off'})`
@@ -1442,6 +1461,7 @@ export async function startDaemon(options = {}) {
       host: httpStarted.host,
       port: httpStarted.port,
       path: httpStarted.path,
+      webUiUrl,
       setupHints,
       hints: setupHints,
       providerStatus: providerInfo,

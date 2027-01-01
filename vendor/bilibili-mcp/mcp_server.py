@@ -1431,6 +1431,33 @@ async def bili_favorite_add(bvid: str, media_id: int) -> str:
         return json.dumps({"ok": False, "error": msg[:200]}, ensure_ascii=False)
 
 
+# ========== Tool 20c: 一键三连（点赞 + 投币 + 收藏） ==========
+
+@tool()
+async def bili_triple(bvid: str) -> str:
+    """
+    给视频一键三连（点赞 + 投币 1 枚 + 收藏到默认收藏夹）
+
+    Args:
+        bvid: 视频BV号
+
+    Returns:
+        {"ok": true, "bvid": "...", "result": {...}} / {"ok": true, "already": true, ...} / {"ok": false, "error": "..."}
+    """
+    _deny = _guard("bili_triple")
+    if _deny: return _deny
+    cred = get_cred()
+    v = video.Video(bvid=bvid, credential=cred)
+    try:
+        result = await v.triple()
+        return json.dumps({"ok": True, "bvid": bvid, "result": result}, ensure_ascii=False)
+    except Exception as error:  # noqa: BLE001
+        msg = str(error)
+        if any(k in msg for k in ("已经三连", "已三连", "已点赞", "已投币", "已收藏", "已经")) or "already" in msg.lower():
+            return json.dumps({"ok": True, "already": True, "bvid": bvid, "message": msg[:200]}, ensure_ascii=False)
+        return json.dumps({"ok": False, "bvid": bvid, "error": msg[:200]}, ensure_ascii=False)
+
+
 # ========== Tool 21: 发私信 ==========
 
 @tool()

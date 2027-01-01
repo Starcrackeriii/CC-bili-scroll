@@ -39,6 +39,7 @@
     "server",
     "prompts",
     "vendor",
+    "webui",
     "docs/mcp-clients.md",
     "docs/service-linux.md",
     "docs/service-windows.md",

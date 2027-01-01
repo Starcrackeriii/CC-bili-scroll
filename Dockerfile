@@ -31,6 +31,7 @@ COPY lib ./lib
 COPY server ./server
 COPY prompts ./prompts
 COPY vendor ./vendor
+COPY webui ./webui
 COPY selfcheck.mjs CHANGELOG.md CONTRIBUTORS.md NOTICE.md LICENSE README.md ./
 
 # Python 主依赖 + 本地转写/视频打包依赖（faster-whisper / yt-dlp / av<17）

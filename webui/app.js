@@ -1,0 +1,789 @@
+/* awesome-bilibili-bot WebUI 管理面板 */
+(function () {
+  'use strict'
+
+  const TOKEN_KEY = 'awesome-bilibili-bot.webui.token'
+  const state = {
+    token: localStorage.getItem(TOKEN_KEY) || '',
+    tab: 'overview',
+    config: null,
+    reportDay: '',
+    loginKey: null,
+    loginTimer: null,
+    toastTimer: null,
+    pollTimer: null,
+  }
+
+  const $ = (sel, root = document) => root.querySelector(sel)
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel))
+
+  function el(tag, props, ...children) {
+    const node = document.createElement(tag)
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        if (key === 'class') node.className = value
+        else if (key === 'text') node.textContent = value
+        else if (key === 'html') node.innerHTML = value
+        else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2).toLowerCase(), value)
+        else if (value === true) node.setAttribute(key, '')
+        else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, String(value))
+      }
+    }
+    for (const child of children.flat(Infinity)) {
+      if (child === null || child === undefined || child === false) continue
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)))
+    }
+    return node
+  }
+
+  function escapeHtml(input) {
+    return String(input ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+  }
+
+  function inlineMd(text) {
+    let s = escapeHtml(text)
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    return s
+  }
+
+  function renderMarkdown(md) {
+    const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n')
+    const out = []
+    let inCode = false
+    let inList = false
+    let para = []
+    const flushPara = () => {
+      if (para.length) { out.push(`<p>${inlineMd(para.join(' '))}</p>`); para = [] }
+    }
+    const closeList = () => { if (inList) { out.push('</ul>'); inList = false } }
+    for (const line of lines) {
+      if (/^```/.test(line.trim())) {
+        flushPara(); closeList()
+        if (inCode) { out.push('</code></pre>'); inCode = false } else { out.push('<pre><code>'); inCode = true }
+        continue
+      }
+      if (inCode) { out.push(escapeHtml(line) + '\n'); continue }
+      const trimmed = line.trim()
+      if (!trimmed) { flushPara(); closeList(); continue }
+      const h = /^(#{1,6})\s+(.*)$/.exec(trimmed)
+      if (h) { flushPara(); closeList(); const level = h[1].length; out.push(`<h${level}>${inlineMd(h[2])}</h${level}>`); continue }
+      if (/^(-{3,}|\*{3,})$/.test(trimmed)) { flushPara(); closeList(); out.push('<hr>'); continue }
+      if (/^>\s?/.test(trimmed)) { flushPara(); closeList(); out.push(`<blockquote>${inlineMd(trimmed.replace(/^>\s?/, ''))}</blockquote>`); continue }
+      const li = /^[-*]\s+(.*)$/.exec(trimmed)
+      if (li) { flushPara(); if (!inList) { out.push('<ul>'); inList = true } out.push(`<li>${inlineMd(li[1])}</li>`); continue }
+      flushPara(); closeList()
+      para.push(trimmed)
+    }
+    flushPara()
+    if (inList) out.push('</ul>')
+    if (inCode) out.push('</code></pre>')
+    return out.join('\n')
+  }
+
+  function toast(message, type = 'info') {
+    const box = $('#toast')
+    box.textContent = message
+    box.className = type === 'error' ? 'toast error' : 'toast'
+    box.hidden = false
+    clearTimeout(state.toastTimer)
+    state.toastTimer = setTimeout(() => { box.hidden = true }, 3200)
+  }
+
+  function errorMessage(data, fallback = '请求失败') {
+    if (!data) return fallback
+    if (typeof data.error === 'string') return data.error
+    if (data.error && typeof data.error.message === 'string') return data.error.message
+    if (typeof data.message === 'string') return data.message
+    return fallback
+  }
+
+  async function api(path, options = {}) {
+    const headers = { Authorization: `Bearer ${state.token}` }
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+    const res = await fetch(path, {
+      method: options.method || 'GET',
+      headers: Object.assign(headers, options.headers || {}),
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: 'no-store',
+    })
+    if (res.status === 401 || res.status === 403) {
+      showLogin('令牌无效或已失效，请重新输入')
+      throw new Error('unauthorized')
+    }
+    let data = null
+    try { data = await res.json() } catch { data = null }
+    if (!res.ok) throw new Error(errorMessage(data, `HTTP ${res.status}`))
+    if (!data || typeof data !== 'object') throw new Error('响应格式错误')
+    return data
+  }
+
+  function showLogin(message = '') {
+    $('#app-view').hidden = true
+    $('#login-view').hidden = false
+    $('#login-error').textContent = message
+    stopLoginPolling()
+    stopTaskPolling()
+  }
+
+  function showApp() {
+    $('#login-view').hidden = true
+    $('#app-view').hidden = false
+  }
+
+  function logout() {
+    localStorage.removeItem(TOKEN_KEY)
+    state.token = ''
+    $('#token-input').value = ''
+    showLogin('')
+  }
+
+  function statCard(label, value, sub, tone = '') {
+    return el('div', { class: `stat-card ${tone}` },
+      el('div', { class: 'label', text: label }),
+      el('div', { class: 'value', text: value }),
+      sub ? el('div', { class: 'sub', text: sub }) : null)
+  }
+
+  function pretty(value) {
+    try { return JSON.stringify(value, null, 2) } catch { return String(value) }
+  }
+
+  // ── Tabs ────────────────────────────────────────────────────────────────
+
+  function switchTab(tab) {
+    state.tab = tab
+    $$('#tabs .tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tab))
+    $$('.panel').forEach((panel) => panel.classList.toggle('active', panel.id === `tab-${tab}`))
+    if (tab !== 'login') stopLoginPolling()
+    if (tab !== 'tasks') stopTaskPolling()
+    if (tab === 'overview') loadOverview().catch(handleError)
+    if (tab === 'reports') loadReports().catch(handleError)
+    if (tab === 'tasks') { loadTasks().catch(handleError); startTaskPolling() }
+    if (tab === 'config') loadConfig().catch(handleError)
+    if (tab === 'memory') loadMemory().catch(handleError)
+    if (tab === 'login') loadLogin().catch(handleError)
+  }
+
+  function handleError(error) {
+    if (error && error.message === 'unauthorized') return
+    toast(error?.message || '操作失败', 'error')
+  }
+
+  function refreshCurrent() {
+    if (state.tab === 'overview') loadOverview().catch(handleError)
+    else if (state.tab === 'reports') loadReports().catch(handleError)
+    else if (state.tab === 'tasks') loadTasks().catch(handleError)
+    else if (state.tab === 'config') loadConfig().catch(handleError)
+    else if (state.tab === 'memory') loadMemory().catch(handleError)
+    else if (state.tab === 'login') loadLogin().catch(handleError)
+  }
+
+  // ── Overview ────────────────────────────────────────────────────────────
+
+  async function loadOverview() {
+    const data = await api('/api/overview')
+    const s = data.status || {}
+    const sc = data.selfcheck || {}
+    const provider = s.provider || {}
+    const bili = s.bilibili || {}
+    const auto = s.automation || {}
+    const cards = [
+      statCard('版本', s.version || '—', `${s.platform || ''} ${s.arch || ''} · Node ${s.node || ''}`),
+      statCard('Provider', provider.configured ? '已配置' : '未配置', provider.configured ? `${provider.model || ''} @ ${provider.baseUrl || ''}` : (Array.isArray(provider.reasons) ? provider.reasons.join(', ') : ''), provider.configured ? 'good' : 'bad'),
+      statCard('B站登录', bili.loginConfigured ? '已登录' : '未登录', `ASR: ${bili.asrInstalled ? '可用' : '未安装'}` , bili.loginConfigured ? 'good' : 'bad'),
+      statCard('自动调度', auto.state || '—', auto.nextRunAt ? `下次: ${auto.nextRunAt}` : ''),
+      statCard('最近任务', String(Array.isArray(s.tasks) ? s.tasks.length : 0), '查看任务页获取完整列表'),
+    ]
+    const cardsBox = $('#overview-cards')
+    cardsBox.replaceChildren(...cards)
+
+    const list = $('#selfcheck-list')
+    const items = Array.isArray(sc.items) ? sc.items : []
+    if (!items.length) {
+      list.replaceChildren(el('div', { class: 'empty', text: sc.ok === false ? errorMessage(sc, '自检失败') : '暂无自检结果' }))
+    } else {
+      list.replaceChildren(...items.map((item) => el('div', { class: 'check-item' },
+        el('span', { class: `check-dot ${item.ok ? 'ok' : 'bad'}`, text: item.ok ? '✓' : '✕' }),
+        el('div', null,
+          el('div', { class: 'name', text: item.name || 'check' }),
+          el('div', { class: 'detail', text: item.detail || '' }),
+          item.fix ? el('div', { class: 'fix', text: `修复：${item.fix}` }) : null))))
+    }
+    const sub = $('#header-sub')
+    if (sub) sub.textContent = `v${s.version || ''} · 管理面板`
+    $('#overview-raw').textContent = pretty({ status: s, selfcheck: sc })
+  }
+
+  async function runManual() {
+    const btn = $('#run-btn')
+    btn.disabled = true
+    try {
+      const data = await api('/api/run', { method: 'POST', body: {} })
+      if (data.ok === false) { toast(errorMessage(data, '启动失败'), 'error'); return }
+      toast(`已启动任务 ${data.taskId || ''}`)
+      loadOverview().catch(() => {})
+    } catch (error) { handleError(error) } finally { btn.disabled = false }
+  }
+
+  async function submitTriple(event) {
+    event.preventDefault()
+    const input = $('#triple-bvid')
+    const bvid = input.value.trim()
+    const box = $('#triple-result')
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) { toast('请输入正确的 BV 号', 'error'); return }
+    box.hidden = false
+    box.textContent = '执行中…'
+    try {
+      const data = await api('/api/triple', { method: 'POST', body: { bvid } })
+      box.textContent = pretty(data)
+      if (data.ok === false) toast(errorMessage(data, '一键三连失败'), 'error')
+      else toast(data.already ? '已经三连过了' : '一键三连完成')
+    } catch (error) {
+      box.textContent = ''
+      box.hidden = true
+      handleError(error)
+    }
+  }
+
+  // ── Reports ─────────────────────────────────────────────────────────────
+
+  async function loadReports() {
+    const data = await api('/api/reports')
+    const days = Array.isArray(data.items) ? data.items : []
+    const list = $('#report-list')
+    if (!days.length) {
+      list.replaceChildren(el('div', { class: 'empty', text: '暂无日报' }))
+      $('#report-content').replaceChildren(el('div', { class: 'empty', text: '生成日报后会显示在这里' }))
+      $('#report-title').textContent = '暂无日报'
+      return
+    }
+    const renderList = () => {
+      list.replaceChildren(...days.map((day) => el('button', {
+        type: 'button',
+        class: `list-btn ${day === state.reportDay ? 'active' : ''}`,
+        text: day,
+        onclick: () => { state.reportDay = day; renderList(); loadReport(day).catch(handleError) },
+      })))
+    }
+    renderList()
+    if (!state.reportDay || !days.includes(state.reportDay)) state.reportDay = days[0]
+    renderList()
+    await loadReport(state.reportDay)
+  }
+
+  async function loadReport(day) {
+    $('#report-title').textContent = day
+    const data = await api(`/api/report?day=${encodeURIComponent(day)}`)
+    const box = $('#report-content')
+    if (data.ok === false) { box.replaceChildren(el('div', { class: 'empty', text: errorMessage(data, '读取失败') })); return }
+    if (!data.exists) { box.replaceChildren(el('div', { class: 'empty', text: '这一天没有日报' })); return }
+    const content = typeof data.content === 'string' ? data.content : (typeof data.text === 'string' ? data.text : '')
+    box.innerHTML = renderMarkdown(content)
+  }
+
+  // ── Tasks ───────────────────────────────────────────────────────────────
+
+  function startTaskPolling() {
+    stopTaskPolling()
+    state.pollTimer = setInterval(() => {
+      if (state.tab === 'tasks') loadTasks().catch(() => {})
+    }, 5000)
+  }
+
+  function stopTaskPolling() {
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null }
+  }
+
+  function stateBadge(value) {
+    return el('span', { class: `badge ${value || ''}`, text: value || '—' })
+  }
+
+  async function loadTasks() {
+    const data = await api('/api/tasks?limit=50')
+    const items = Array.isArray(data.items) ? data.items : []
+    const body = $('#tasks-body')
+    if (!items.length) {
+      body.replaceChildren(el('tr', null, el('td', { colspan: '7', class: 'empty', text: '暂无任务' })))
+      return
+    }
+    const rows = items.map((task) => {
+      const detail = task.error && task.error.message ? `${task.error.code || 'error'}: ${task.error.message}` : (task.summary || '')
+      const canCancel = task.state === 'queued' || task.state === 'running'
+      return el('tr', null,
+        el('td', null, stateBadge(task.state)),
+        el('td', { text: task.kind || '—' }),
+        el('td', { text: task.trigger || '—' }),
+        el('td', { text: task.createdAt || '—' }),
+        el('td', { text: task.updatedAt || '—' }),
+        el('td', { text: detail }),
+        el('td', null, canCancel ? el('button', {
+          class: 'btn small danger',
+          type: 'button',
+          text: '取消',
+          onclick: async (event) => {
+            event.target.disabled = true
+            try {
+              const res = await api('/api/tasks/cancel', { method: 'POST', body: { taskId: task.taskId } })
+              if (res.ok === false) toast(errorMessage(res, '取消失败'), 'error')
+              else toast('已请求取消')
+              loadTasks().catch(handleError)
+            } catch (error) { handleError(error) }
+          },
+        }) : null))
+    })
+    body.replaceChildren(...rows)
+  }
+
+  // ── Config ──────────────────────────────────────────────────────────────
+
+  const CONFIG_LABELS = {
+    dmWatch: '监听私信', dmWatchMinutes: '私信轮询间隔（分钟）', dmReplyPerDay: '私信每日回复上限（0=不限）',
+    dmOwnerUid: '主人 UID', personaPrompt: '人设提示词', personaSource: '人设文件路径', perDay: '每日视频数',
+    peakValley: '峰谷时段调度', noon: '中午谷时窗口', night: '夜间谷时窗口', autoComment: '自动公开评论',
+    transcribe: '本地 ASR 转写', asrModel: 'ASR 模型', dmMode: '私信模式', dmUid: '私信收件人 UID',
+    keywords: '搜索关键词列表', commentPerRound: '每轮评论上限', mentionName: '评论 @ 名称',
+    pythonPath: 'Python 可执行路径', dshBin: 'DSH 路径（兼容）', headlessProfile: '旧 headless profile（兼容）',
+    overlayMcp: '旧 overlay MCP（兼容）', workspace: '工作区路径', reportLevel: '日报档位',
+    replyToComments: '回复评论', replyPerRound: '每轮回复评论上限', favFolderId: '收藏夹 ID（0=未配置）',
+    manualMax: '每日手动轮上限', manualCooldownMin: '手动轮冷却（分钟）', searchSort: '搜索排序',
+    searchPages: '搜索翻页数', fetchPerRound: '每轮细看条数', minPlay: '最低播放量',
+    watchFollowings: '关注 UP 源', excludeWords: '排除词列表', commentLength: '评论长度档位',
+    modelProvider: '旧模型提供方（兼容）', modelName: '旧模型名称（兼容）', providerBaseUrl: 'Provider Base URL',
+    providerModel: 'Provider 模型', providerSupportsImages: 'Provider 支持图片',
+    allowInsecureLocalProvider: '允许本地不安全 Provider URL', runTimeoutMinutes: '任务超时（分钟）',
+    agentMaxTurns: 'Agent 最大轮数', agentMaxToolCalls: 'Agent 最大工具调用数',
+    memoryEnabled: '启用长期记忆', memoryBudgetTokens: '记忆注入预算（tokens）', memoryReflectEnabled: '自动模型反思提取',
+  }
+
+  const CONFIG_SECTIONS = [
+    { title: '自动刷与筛选', keys: ['perDay', 'manualMax', 'manualCooldownMin', 'peakValley', 'noon', 'night', 'reportLevel', 'minPlay', 'searchSort', 'searchPages', 'fetchPerRound', 'watchFollowings', 'keywords', 'excludeWords', 'workspace'] },
+    { title: '评论与私信', keys: ['autoComment', 'mentionName', 'commentPerRound', 'commentLength', 'replyToComments', 'replyPerRound', 'dmMode', 'dmWatch', 'dmWatchMinutes', 'dmReplyPerDay', 'dmOwnerUid', 'dmUid', 'favFolderId'] },
+    { title: '视频理解与下载', keys: ['transcribe', 'asrModel'] },
+    { title: 'Provider / Agent', keys: ['providerBaseUrl', 'providerModel', 'providerSupportsImages', 'modelProvider', 'modelName', 'allowInsecureLocalProvider', 'runTimeoutMinutes', 'agentMaxTurns', 'agentMaxToolCalls'] },
+    { title: '长期记忆', keys: ['memoryEnabled', 'memoryBudgetTokens', 'memoryReflectEnabled'] },
+    { title: '人设与进阶', keys: ['personaPrompt', 'personaSource', 'pythonPath', 'dshBin', 'headlessProfile', 'overlayMcp'] },
+  ]
+
+  const CONFIG_ENUMS = {
+    reportLevel: ['full', 'brief', 'off'],
+    dmMode: ['off', 'only', 'both'],
+    commentLength: ['short', 'medium', 'long'],
+    searchSort: ['totalrank', 'click', 'pubdate', 'dm'],
+    asrModel: ['tiny', 'base', 'small', 'medium', 'large-v3'],
+  }
+
+  function buildConfigField(key, value) {
+    const labelText = CONFIG_LABELS[key] || key
+    if (typeof value === 'boolean') {
+      return el('div', { class: 'field checkbox-field' },
+        el('input', { type: 'checkbox', id: `cfg-${key}`, 'data-key': key, class: 'config-input', ...(value ? { checked: true } : {}) }),
+        el('label', { for: `cfg-${key}` }, labelText, el('span', { class: 'key', text: key })))
+    }
+    const inputProps = { id: `cfg-${key}`, 'data-key': key, class: 'config-input' }
+    let control
+    if (Array.isArray(value)) {
+      control = el('textarea', { ...inputProps, rows: Math.max(2, Math.min(8, value.length + 1)), placeholder: '每行一项' })
+      control.value = value.join('\n')
+    } else if (CONFIG_ENUMS[key]) {
+      const options = CONFIG_ENUMS[key].includes(value) ? CONFIG_ENUMS[key] : [value, ...CONFIG_ENUMS[key]]
+      control = el('select', inputProps, ...options.map((opt) => el('option', { value: opt, ...(opt === value ? { selected: true } : {}) }, String(opt))))
+    } else if (typeof value === 'number') {
+      control = el('input', { ...inputProps, type: 'number', step: 'any' })
+      control.value = String(value)
+    } else if (key === 'personaPrompt') {
+      control = el('textarea', { ...inputProps, rows: 6, placeholder: '人设提示词' })
+      control.value = String(value ?? '')
+    } else {
+      control = el('input', { ...inputProps, type: 'text', spellcheck: 'false' })
+      control.value = String(value ?? '')
+    }
+    const wide = key === 'personaPrompt' || Array.isArray(value)
+    return el('div', { class: `field ${wide ? 'wide-field' : ''}` },
+      el('label', { for: `cfg-${key}` }, labelText, el('span', { class: 'key', text: key })),
+      control)
+  }
+
+  function renderConfig(config) {
+    state.config = config
+    const container = $('#config-form')
+    const sections = []
+    const seen = new Set()
+    for (const section of CONFIG_SECTIONS) {
+      const fields = []
+      for (const key of section.keys) {
+        if (!(key in config)) continue
+        seen.add(key)
+        fields.push(buildConfigField(key, config[key]))
+      }
+      if (fields.length) {
+        sections.push(el('div', { class: 'config-section' },
+          el('h3', { text: section.title }),
+          el('div', { class: 'field-grid' }, fields)))
+      }
+    }
+    const rest = Object.keys(config).filter((key) => !seen.has(key))
+    if (rest.length) {
+      sections.push(el('div', { class: 'config-section' },
+        el('h3', { text: '其他' }),
+        el('div', { class: 'field-grid' }, rest.map((key) => buildConfigField(key, config[key])))))
+    }
+    container.replaceChildren(...sections)
+  }
+
+  async function loadConfig() {
+    const data = await api('/api/config')
+    if (data.ok === false) throw new Error(errorMessage(data, '读取配置失败'))
+    renderConfig(data.config || {})
+    const status = $('#config-status')
+    status.className = 'status-text'
+    status.textContent = ''
+  }
+
+  function readConfigField(input, original) {
+    if (typeof original === 'boolean') return input.checked
+    if (Array.isArray(original)) return input.value.split('\n').map((line) => line.trim()).filter(Boolean)
+    if (typeof original === 'number') {
+      if (input.value.trim() === '') return original
+      const num = Number(input.value)
+      return Number.isFinite(num) ? num : original
+    }
+    return input.value
+  }
+
+  async function saveConfig() {
+    if (!state.config) return
+    const patch = {}
+    for (const input of $$('.config-input', $('#config-form'))) {
+      const key = input.dataset.key
+      if (!key || !(key in state.config)) continue
+      const next = readConfigField(input, state.config[key])
+      if (JSON.stringify(next) !== JSON.stringify(state.config[key])) patch[key] = next
+    }
+    const status = $('#config-status')
+    if (!Object.keys(patch).length) {
+      status.className = 'status-text'
+      status.textContent = '没有需要保存的更改'
+      return
+    }
+    const btn = $('#config-save-btn')
+    btn.disabled = true
+    try {
+      const data = await api('/api/config', { method: 'POST', body: { patch } })
+      if (data.ok === false) {
+        const rejected = Array.isArray(data.rejected) && data.rejected.length
+          ? `（拒绝字段：${data.rejected.map((item) => item.key || item).join(', ')}）`
+          : ''
+        status.className = 'status-text error'
+        status.textContent = `保存失败：${errorMessage(data, '未知错误')}${rejected}`
+        return
+      }
+      renderConfig(data.config || state.config)
+      const applied = Object.keys(data.applied || {})
+      const rejected = Array.isArray(data.rejected) ? data.rejected : []
+      status.className = 'status-text ok'
+      status.textContent = `已保存：${applied.join(', ') || '无'}` + (rejected.length ? `；未应用：${rejected.map((item) => `${item.key}(${item.reason})`).join(', ')}` : '')
+      toast('配置已保存')
+    } catch (error) {
+      status.className = 'status-text error'
+      status.textContent = `保存失败：${error?.message || '请求失败'}`
+    } finally { btn.disabled = false }
+  }
+
+  // ── Memory ──────────────────────────────────────────────────────────────
+
+  function memoryItemCard(item, actions = []) {
+    const head = [
+      el('span', { class: 'badge', text: item.type || 'memory' }),
+      item.status ? el('span', { class: 'badge', text: item.status }) : null,
+      item.source && item.source.trust ? el('span', { class: 'badge', text: item.source.trust }) : null,
+    ]
+    const metaParts = []
+    if (item.id) metaParts.push(`id: ${item.id}`)
+    if (typeof item.confidence === 'number') metaParts.push(`confidence ${item.confidence}`)
+    if (typeof item.importance === 'number') metaParts.push(`importance ${item.importance}`)
+    if (Array.isArray(item.tags) && item.tags.length) metaParts.push(`tags: ${item.tags.join(', ')}`)
+    if (item.evaluation && item.evaluation.ok === false) metaParts.push(`评测未通过: ${(item.evaluation.checks || []).filter((c) => !c.ok).map((c) => c.name).join(', ')}`)
+    if (item.updated_at) metaParts.push(item.updated_at)
+    return el('div', { class: 'item-card' },
+      el('div', { class: 'item-head' }, head),
+      el('div', { class: 'item-content', text: item.content || '' }),
+      metaParts.length ? el('div', { class: 'item-meta', text: metaParts.join(' · ') }) : null,
+      actions.length ? el('div', { class: 'item-actions' }, actions) : null)
+  }
+
+  function renderMemoryStats(stats) {
+    const box = $('#memory-stats')
+    if (!stats || stats.ok === false) {
+      box.replaceChildren(statCard('记忆库', '不可用', errorMessage(stats || {}, '读取失败'), 'bad'))
+      return
+    }
+    const counts = stats.counts || {}
+    const cards = []
+    for (const type of ['user', 'semantic', 'episodic', 'procedural', 'persona']) {
+      const c = counts[type] || {}
+      cards.push(statCard(type, String(c.active ?? 0), `共 ${c.total ?? 0} 条`))
+    }
+    cards.push(statCard('候选待审核', String(stats.candidates ?? 0), stats.memoryDir || ''))
+    cards.push(statCard('索引大小', `${stats.indexBytes ?? 0} B`, 'memory/INDEX.md'))
+    box.replaceChildren(...cards)
+  }
+
+  async function loadMemory() {
+    const [stats, profile, candidates, snapshots] = await Promise.all([
+      api('/api/memory/stats'),
+      api('/api/memory/profile'),
+      api('/api/memory/candidates'),
+      api('/api/memory/snapshots'),
+    ])
+    renderMemoryStats(stats)
+    $('#memory-profile').textContent = profile && profile.ok !== false
+      ? (profile.USER_MD || '（暂无 USER.md 内容）')
+      : errorMessage(profile, '读取失败')
+    renderMemoryCandidates(candidates)
+    renderMemorySnapshots(snapshots)
+    await searchMemory()
+  }
+
+  function renderMemoryCandidates(data) {
+    const box = $('#memory-candidates')
+    const items = data && Array.isArray(data.items) ? data.items : []
+    if (!items.length) {
+      box.replaceChildren(el('div', { class: 'empty', text: (data && data.ok === false) ? errorMessage(data, '读取失败') : '没有待审核的候选记忆' }))
+      return
+    }
+    box.replaceChildren(...items.map((item) => memoryItemCard(item, [
+      el('button', {
+        class: 'btn small primary', type: 'button', text: '通过',
+        onclick: () => reviewCandidate(item.id, 'approve'),
+      }),
+      el('button', {
+        class: 'btn small danger', type: 'button', text: '拒绝',
+        onclick: () => reviewCandidate(item.id, 'reject'),
+      }),
+    ])))
+  }
+
+  async function reviewCandidate(id, decision) {
+    if (!id) return
+    try {
+      const data = await api('/api/memory/review', { method: 'POST', body: { id, decision } })
+      if (data.ok === false) { toast(errorMessage(data, '审核失败'), 'error'); return }
+      toast(decision === 'approve' ? '已通过' : '已拒绝')
+      await loadMemory()
+    } catch (error) { handleError(error) }
+  }
+
+  function renderMemorySnapshots(data) {
+    const box = $('#memory-snapshots')
+    const items = data && Array.isArray(data.items) ? data.items : []
+    if (!items.length) {
+      box.replaceChildren(el('div', { class: 'empty', text: '暂无快照' }))
+      return
+    }
+    box.replaceChildren(...items.map((item) => {
+      const name = typeof item === 'string' ? item : (item.snapshot || item.file || item.name || '')
+      const meta = typeof item === 'string' ? '' : pretty(item)
+      return el('div', { class: 'item-card' },
+        el('div', { class: 'item-head' }, el('span', { class: 'badge', text: name || 'snapshot' })),
+        meta ? el('div', { class: 'item-meta', text: meta }) : null,
+        el('div', { class: 'item-actions' },
+          el('button', {
+            class: 'btn small danger', type: 'button', text: '回滚',
+            onclick: () => rollbackSnapshot(name),
+          })))
+    }))
+  }
+
+  async function rollbackSnapshot(snapshot) {
+    if (!snapshot) return
+    if (!window.confirm(`确定回滚到快照 ${snapshot}？当前记忆会被覆盖。`)) return
+    try {
+      const data = await api('/api/memory/rollback', { method: 'POST', body: { snapshot } })
+      if (data.ok === false) { toast(errorMessage(data, '回滚失败'), 'error'); return }
+      toast('已回滚')
+      await loadMemory()
+    } catch (error) { handleError(error) }
+  }
+
+  async function createSnapshot() {
+    try {
+      const data = await api('/api/memory/snapshot', { method: 'POST', body: {} })
+      if (data.ok === false) { toast(errorMessage(data, '创建快照失败'), 'error'); return }
+      toast('已创建快照')
+      await loadMemory()
+    } catch (error) { handleError(error) }
+  }
+
+  async function consolidateMemory() {
+    try {
+      const data = await api('/api/memory/consolidate', { method: 'POST', body: {} })
+      if (data.ok === false) { toast(errorMessage(data, '整合失败'), 'error'); return }
+      toast('记忆整合完成')
+      await loadMemory()
+    } catch (error) { handleError(error) }
+  }
+
+  async function searchMemory(event) {
+    if (event) event.preventDefault()
+    const q = $('#memory-search-input').value.trim()
+    const type = $('#memory-type-select').value
+    const params = new URLSearchParams()
+    if (q) params.set('q', q)
+    if (type) params.set('type', type)
+    params.set('limit', '20')
+    const data = await api(`/api/memory/search?${params.toString()}`)
+    const box = $('#memory-results')
+    const items = data && Array.isArray(data.items) ? data.items : []
+    if (!items.length) {
+      box.replaceChildren(el('div', { class: 'empty', text: data && data.ok === false ? errorMessage(data, '检索失败') : '没有匹配的记忆' }))
+      return
+    }
+    box.replaceChildren(...items.map((item) => memoryItemCard(item)))
+  }
+
+  // ── Login ───────────────────────────────────────────────────────────────
+
+  async function loadLogin() {
+    await loadWhoami()
+  }
+
+  async function loadWhoami() {
+    const box = $('#whoami-box')
+    try {
+      const data = await api('/api/whoami')
+      box.textContent = data.ok === false ? errorMessage(data, '查询失败') : pretty(data)
+    } catch (error) {
+      if (error.message !== 'unauthorized') box.textContent = error.message
+    }
+  }
+
+  function stopLoginPolling() {
+    if (state.loginTimer) { clearInterval(state.loginTimer); state.loginTimer = null }
+  }
+
+  async function startLogin() {
+    stopLoginPolling()
+    const box = $('#login-qr-box')
+    const stateText = $('#login-state-text')
+    try {
+      const data = await api('/api/login/start', { method: 'POST', body: {} })
+      if (data.ok === false) {
+        box.hidden = false
+        stateText.className = 'status-text error'
+        stateText.textContent = errorMessage(data, '获取二维码失败')
+        return
+      }
+      state.loginKey = data.key
+      box.hidden = false
+      const img = $('#login-qr-img')
+      if (data.qr) { img.src = data.qr; img.hidden = false } else { img.hidden = true; img.removeAttribute('src') }
+      const link = $('#login-url-text')
+      link.replaceChildren(document.createTextNode('登录链接：'))
+      if (/^https?:\/\//.test(data.url || '')) {
+        link.append(el('a', { href: data.url, target: '_blank', rel: 'noopener noreferrer', text: data.url }))
+      } else {
+        link.append(document.createTextNode(data.url || ''))
+      }
+      stateText.className = 'status-text'
+      stateText.textContent = '等待扫码…'
+      state.loginTimer = setInterval(pollLogin, 2000)
+    } catch (error) {
+      if (error.message !== 'unauthorized') {
+        box.hidden = false
+        stateText.className = 'status-text error'
+        stateText.textContent = error.message
+      }
+    }
+  }
+
+  async function pollLogin() {
+    if (!state.loginKey) { stopLoginPolling(); return }
+    const stateText = $('#login-state-text')
+    try {
+      const data = await api('/api/login/poll', { method: 'POST', body: { key: state.loginKey } })
+      if (data.ok === false && data.error && data.error.code === 'login_poll_failed' && data.state === 'unknown') {
+        stateText.className = 'status-text error'
+        stateText.textContent = errorMessage(data, '登录异常')
+        stopLoginPolling(); return
+      }
+      const st = data.state || (data.ok ? 'waiting' : 'unknown')
+      if (st === 'ok') {
+        stateText.className = 'status-text ok'
+        stateText.textContent = '登录成功，凭证已保存'
+        stopLoginPolling(); state.loginKey = null
+        $('#login-qr-img').hidden = true
+        toast('B站登录成功')
+        loadWhoami()
+      } else if (st === 'expired') {
+        stateText.className = 'status-text error'
+        stateText.textContent = '二维码已过期，请重新获取'
+        stopLoginPolling(); state.loginKey = null
+      } else if (st === 'scanned') {
+        stateText.textContent = '已扫码，请在手机上确认…'
+      } else if (st === 'waiting') {
+        stateText.textContent = '等待扫码…'
+      } else if (data.ok === false) {
+        stateText.className = 'status-text error'
+        stateText.textContent = errorMessage(data, '登录失败')
+        stopLoginPolling(); state.loginKey = null
+      }
+    } catch (error) {
+      if (error.message === 'unauthorized') return
+      stateText.textContent = `轮询失败：${error.message}`
+    }
+  }
+
+  // ── Boot ────────────────────────────────────────────────────────────────
+
+  function bindEvents() {
+    $('#login-form').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const token = $('#token-input').value.trim()
+      if (!token) { $('#login-error').textContent = '请输入令牌'; return }
+      state.token = token
+      try {
+        await api('/api/overview')
+        localStorage.setItem(TOKEN_KEY, token)
+        showApp()
+        switchTab('overview')
+      } catch (error) {
+        state.token = localStorage.getItem(TOKEN_KEY) || ''
+        $('#login-error').textContent = error.message === 'unauthorized' ? '令牌无效' : `连接失败：${error.message}`
+      }
+    })
+    $('#logout-btn').addEventListener('click', logout)
+    $('#refresh-btn').addEventListener('click', refreshCurrent)
+    $('#tabs').addEventListener('click', (event) => {
+      const btn = event.target.closest('.tab')
+      if (btn) switchTab(btn.dataset.tab)
+    })
+    $('#run-btn').addEventListener('click', runManual)
+    $('#triple-form').addEventListener('submit', submitTriple)
+    $('#tasks-refresh-btn').addEventListener('click', () => loadTasks().catch(handleError))
+    $('#config-reload-btn').addEventListener('click', () => loadConfig().catch(handleError))
+    $('#config-save-btn').addEventListener('click', saveConfig)
+    $('#memory-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
+    $('#memory-search-form').addEventListener('submit', (event) => { searchMemory(event).catch(handleError) })
+    $('#memory-snapshot-btn').addEventListener('click', createSnapshot)
+    $('#memory-consolidate-btn').addEventListener('click', consolidateMemory)
+    $('#login-refresh-btn').addEventListener('click', () => loadWhoami().catch(handleError))
+    $('#login-start-btn').addEventListener('click', startLogin)
+  }
+
+  async function boot() {
+    bindEvents()
+    if (!state.token) { showLogin(''); return }
+    try {
+      await api('/api/overview')
+      showApp()
+      switchTab('overview')
+    } catch {
+      showLogin('')
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot)
+  else boot()
+})()

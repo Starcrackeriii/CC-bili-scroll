@@ -43,6 +43,7 @@ const ALL_TOOL_NAMES = [
   'bili_memory_reflect',
   'bili_query_up',
   'bili_follow_up',
+  'bili_triple',
   'bili_tool_router',
 ]
 
@@ -96,6 +97,8 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
         return { ok: true }
       case 'bili_favorite_lists':
         return { ok: true, lists: [{ id: 11, title: 'My fav', media_count: 2 }] }
+      case 'bili_triple':
+        return { ok: true, bvid: args.bvid, result: { like: true, coin: true, fav: true } }
       case 'bili_send_message':
         return { success: true, message: 'sent' }
       case 'bili_send_image':
@@ -289,6 +292,7 @@ function validArgs(f) {
     bili_memory_reflect: { dry_run: true },
     bili_query_up: { uid: 12345 },
     bili_follow_up: { uid: 12345 },
+    bili_triple: { bvid: BV_A },
     bili_tool_router: { action: 'list_groups' },
     bili_reply: { bvid: BV_A, text: '值得一看' },
     bili_send_message: { text: '你好' },
@@ -420,6 +424,7 @@ test('missing services return structured service_unavailable errors instead of t
     bili_memory_reflect: {},
     bili_query_up: { uid: 12345 },
     bili_follow_up: { uid: 12345 },
+    bili_triple: { bvid: BV_A },
     bili_tool_router: {},
     bili_reply: { bvid: BV_A, text: 'hi' },
     bili_send_message: { text: 'hi' },
