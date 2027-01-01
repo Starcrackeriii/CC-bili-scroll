@@ -123,11 +123,10 @@ claude mcp add --transport http awesome-bilibili-bot \
 }
 ```
 
-仍只支持 stdio 的客户端可在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`。
 
 #### 首次登录（WebUI，推荐）
 
-首次使用只需要在 WebUI 完成一次 B站扫码登录（以下截图为当前服务演示，**二维码、登录跳转链接和账号信息均已打马赛克**，没有真实登录）：
+首次使用只需要在 WebUI 完成一次 B站扫码登录：
 
 1. 打开 `http://<docker 宿主机 IP>:38473/ui`，用管理员账号登录管理面板（默认 `admin` / `1234`）：
 
