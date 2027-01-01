@@ -500,6 +500,9 @@ function collectRedactionSecrets({ appHome, env }) {
   if (env && typeof env.BILI_AGENT_API_KEY === 'string' && env.BILI_AGENT_API_KEY.trim()) {
     secrets.push(env.BILI_AGENT_API_KEY.trim())
   }
+  if (env && typeof env.BILI_LOCAL_TOKEN === 'string' && env.BILI_LOCAL_TOKEN.trim()) {
+    secrets.push(env.BILI_LOCAL_TOKEN.trim())
+  }
   try {
     const tokenFile = path.join(appHome, 'secrets', 'local-token')
     if (existsSync(tokenFile)) {
@@ -1062,14 +1065,23 @@ export async function startDaemon(options = {}) {
     lockHeld = true
 
     // 2. 本地 bearer 令牌（只留在内存里，交给 HTTP 鉴权，绝不输出）。
+    //    支持通过 BILI_LOCAL_TOKEN 显式指定（.env / docker compose 环境变量）；未设置时读写 app home 的 secrets/local-token。
     let token
-    try {
-      token = loadOrCreateLocalToken({ appHome: home })
-    } catch (error) {
-      throw new DaemonError(
-        'invalid_token_storage',
-        `local token storage is invalid: ${sanitizeErrorMessage(error, getSecrets())}`,
-      )
+    const envLocalToken = typeof env.BILI_LOCAL_TOKEN === 'string' ? env.BILI_LOCAL_TOKEN.trim() : ''
+    if (envLocalToken) {
+      if (!/^[A-Za-z0-9._~+/=-]{16,}$/.test(envLocalToken)) {
+        throw new DaemonError('invalid_local_token', 'BILI_LOCAL_TOKEN must be at least 16 chars using letters, digits or ._~+/=-')
+      }
+      token = envLocalToken
+    } else {
+      try {
+        token = loadOrCreateLocalToken({ appHome: home })
+      } catch (error) {
+        throw new DaemonError(
+          'invalid_token_storage',
+          `local token storage is invalid: ${sanitizeErrorMessage(error, getSecrets())}`,
+        )
+      }
     }
     if (typeof token === 'string' && token.trim()) secretValues.add(token.trim())
 

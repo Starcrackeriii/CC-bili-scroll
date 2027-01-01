@@ -19,6 +19,11 @@ services:
       BILI_PROVIDER_BASE_URL: ${BILI_PROVIDER_BASE_URL:-}
       BILI_PROVIDER_MODEL: ${BILI_PROVIDER_MODEL:-}
       BILI_PROVIDER_SUPPORTS_IMAGES: ${BILI_PROVIDER_SUPPORTS_IMAGES:-false}
+      # 可选：自定义 WebUI 登录账号密码（留空时默认 admin / 1234）
+      BILI_WEBUI_USERNAME: ${BILI_WEBUI_USERNAME:-}
+      BILI_WEBUI_PASSWORD: ${BILI_WEBUI_PASSWORD:-}
+      # 可选：自定义本地 MCP bearer 令牌（留空时首次启动自动生成到 ./data/secrets/local-token）
+      BILI_LOCAL_TOKEN: ${BILI_LOCAL_TOKEN:-}
     # 也可以把 Provider 配置写在 ./data/.env，然后改用：
     # env_file:
     #   - ./data/.env

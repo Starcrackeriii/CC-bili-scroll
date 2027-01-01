@@ -47,7 +47,8 @@ export function resolveStdioBridgeConfig({ env = process.env } = {}) {
   const rawEndpoint = typeof source.BILI_DAEMON_URL === 'string' ? source.BILI_DAEMON_URL.trim() : ''
   const endpoint = rawEndpoint || DEFAULT_DAEMON_ENDPOINT
 
-  const envToken = typeof source.BILI_DAEMON_TOKEN === 'string' ? source.BILI_DAEMON_TOKEN.trim() : ''
+  const envToken = (typeof source.BILI_DAEMON_TOKEN === 'string' ? source.BILI_DAEMON_TOKEN.trim() : '')
+    || (typeof source.BILI_LOCAL_TOKEN === 'string' ? source.BILI_LOCAL_TOKEN.trim() : '')
   if (envToken) return { endpoint, token: envToken }
 
   const appHome = resolveAppHome({ env: source })

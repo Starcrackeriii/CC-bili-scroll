@@ -63,44 +63,46 @@
 <a id="install"></a>
 ## 安装部署
 
-**两种部署方式功能完全相同，按使用场景任选：**
-
-| 方式 | 适用场景 |
-|---|---|
-| **Docker 部署（推荐）** | 服务器 / NAS / 隔离环境；凭证与数据放在宿主机共享文件夹；内网其他机器上的通用 Agent 通过 HTTP MCP 连接 |
-| **源码 node 部署** | 与通用 Agent 同机部署，stdio 桥接接入（与历史版本行为完全一致） |
-
 <a id="docker"></a>
-### Docker 部署（推荐 · 内网 HTTP MCP）
+### 1. Docker 部署（推荐 · 内网 HTTP MCP）
 
-与源码部署使用同一套代码与功能。在宿主机准备共享目录（如 `./data`）挂载到容器 `/data`，用于保存登录凭证、`config.json`、`memory/` 记忆与任务数据，容器重建不丢。
-
-```bash
-docker build -t awesome-bilibili-bot .
-
-docker run -d --name awesome-bilibili-bot \
-  --restart unless-stopped \
-  -p 38473:38473 \
-  -v "$PWD/data:/data" \
-  -e BILI_AGENT_API_KEY="你的 Provider API key" \
-  -e BILI_PROVIDER_BASE_URL="https://api.example.com/v1" \
-  -e BILI_PROVIDER_MODEL="your-model-name" \
-  awesome-bilibili-bot
+```yaml
+services:
+  awesome-bilibili-bot:
+    build: .                                  # 从当前仓库构建镜像
+    image: awesome-bilibili-bot:latest
+    container_name: awesome-bilibili-bot
+    restart: unless-stopped
+    ports:
+      - "${BILI_DAEMON_PORT:-38473}:38473"    # HTTP MCP / WebUI 端口，内网其他机器连接用
+    volumes:
+      - ./data:/data                          # 宿主机共享目录：登录凭证、config.json、memory/ 记忆与任务、令牌、模型缓存
+    environment:
+      BILI_DUTY_HOME: /data
+      BILI_MEMORY_DIR: /data/memory
+      BILI_DAEMON_HOST: 0.0.0.0
+      BILI_DAEMON_PORT: 38473
+      BILI_DAEMON_ALLOW_REMOTE: "1"           # Docker 需要非回环监听；HTTP MCP 仍强制 bearer 鉴权
+      BILI_AGENT_API_KEY: ${BILI_AGENT_API_KEY:-}            # Provider API key（写在仓库根 .env 或这里）
+      BILI_PROVIDER_BASE_URL: ${BILI_PROVIDER_BASE_URL:-}    # Provider base URL
+      BILI_PROVIDER_MODEL: ${BILI_PROVIDER_MODEL:-}          # Provider 模型名
+      BILI_PROVIDER_SUPPORTS_IMAGES: ${BILI_PROVIDER_SUPPORTS_IMAGES:-false}
+      BILI_WEBUI_USERNAME: ${BILI_WEBUI_USERNAME:-}          # 可选：WebUI 登录账号（留空默认 admin）
+      BILI_WEBUI_PASSWORD: ${BILI_WEBUI_PASSWORD:-}          # 可选：WebUI 登录密码（留空默认 1234）
+      BILI_LOCAL_TOKEN: ${BILI_LOCAL_TOKEN:-}                # 可选：自定义 MCP bearer 令牌（留空则首次启动自动生成到 ./data/secrets/local-token）
 ```
 
-或把 Provider 配置写进仓库根 `.env`，执行：
+把 Provider 配置写进仓库根 `.env` 后执行：
 
 ```bash
 docker compose up -d --build
 ```
 
-- **首次登录（推荐 WebUI）**：启动后打开 `http://<docker 宿主机 IP>:38473/ui`（默认账号 `admin` / 密码 `1234`），进入顶部「扫码登录」→ 点击「获取二维码」→ 用手机 B站 App 扫码并确认，凭证自动写入共享目录。已有 `bili_credential.json` 可直接放进 `./data`；也支持通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录。图形步骤见「[首次登录图文示例](#install-login-demo)」。
-- **人设与记忆**：直接编辑 `./data/memory/persona/duty.md`；`config.json`、`memory/`、令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都在共享目录中，容器升级不丢。
-- **权限**：容器默认以 uid 1000 运行；宿主机目录属主不同时加 `--user "$(id -u):$(id -g)"`，或执行 `chown -R 1000:1000 ./data`。
+> `./data` 目录属主不是 uid 1000 时，先执行 `chown -R 1000:1000 ./data`，或在 compose 服务里加 `user: "${UID}:${GID}"`。
 
 #### 在内网其他机器上注册 HTTP MCP
 
-端点：`http://<docker 宿主机 IP>:38473/mcp`，请求须带 `Authorization: Bearer <token>`。令牌位于共享目录 `secrets/local-token`（首次启动生成）。
+端点：`http://<docker 宿主机 IP>:38473/mcp`；请求头 `Authorization: Bearer <token>`（令牌默认在 `./data/secrets/local-token`，或在 `.env` 用 `BILI_LOCAL_TOKEN` 自定义）。
 
 Claude Code 示例：
 
@@ -126,15 +128,18 @@ claude mcp add --transport http awesome-bilibili-bot \
 
 仍只支持 stdio 的客户端可在容器内走桥接：`command: docker`、`args: ["exec","-i","awesome-bilibili-bot","node","/app/bin/awesome-bilibili-bot.mjs","mcp-stdio"]`。
 
+#### 首次登录（WebUI）
+
+打开 `http://<docker 宿主机 IP>:38473/ui` 登录管理面板（默认 `admin` / `1234`）→ 顶部「扫码登录」→「获取二维码」→ 用手机 B站 App 扫码并确认；图文步骤见「[首次登录图文示例](#install-login-demo)」。已有 `bili_credential.json` 可直接放进 `./data`；人设/记忆等文件也都在 `./data/memory/`，容器升级不丢。
+
 #### 安全提示
 
 - 默认明文 HTTP，仅建议在可信内网使用；跨网段 / 公网请置于 TLS 反向代理之后（反代需透传 `Authorization` 头），不要把 `38473` 直接暴露到公网。
-- 令牌泄露后删除共享目录的 `secrets/local-token` 并重启容器即可轮换。
-- **WebUI 管理面板**：`http://<docker 宿主机 IP>:38473/ui`，默认账号 `admin` / 密码 `1234`（用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 覆盖；内网暴露前请修改默认密码）。
-- 镜像不包含任何凭证或 Provider key。
+- 令牌泄露后删除共享目录的 `secrets/local-token`（若使用 `BILI_LOCAL_TOKEN` 则改掉该环境变量）并重启容器即可轮换。
+- WebUI 默认密码为 `1234`，内网暴露前请通过 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改；镜像不包含任何凭证或 Provider key。
 
 <a id="install-source-mode"></a>
-### 源码 node 部署（同机 Agent + stdio 桥接）
+### 2. 源码 node 部署（同机 Agent + stdio 桥接）
 
 与 Docker 部署使用同一套代码和功能，适合与 Agent 同机运行、通过 stdio 桥接接入。
 
