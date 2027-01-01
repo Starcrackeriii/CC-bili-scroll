@@ -122,17 +122,17 @@ test('webui api routes call validated tools and handle body errors', async (t) =
   assert.deepEqual((await patch.json()).applied, { perDay: 3 })
   assert.deepEqual(calls.at(-1), { name: 'bili_config_update', args: { patch: { perDay: 3 } } })
 
-  const badJson = await fetch(`${base}/api/memory/review`, {
+  const badJson = await fetch(`${base}/api/config`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{bad',
   })
   assert.equal(badJson.status, 400)
 
-  const tooLarge = await fetch(`${base}/api/memory/review`, {
+  const tooLarge = await fetch(`${base}/api/config`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x'.repeat(300 * 1024) }),
   })
   assert.equal(tooLarge.status, 413)
 
-  const wrongMethod = await fetch(`${base}/api/memory/review`, { headers: auth })
+  const wrongMethod = await fetch(`${base}/api/run`, { headers: auth })
   assert.equal(wrongMethod.status, 405)
 
   const tripleGone = await fetch(`${base}/api/triple`, {

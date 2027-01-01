@@ -897,26 +897,7 @@
       box.replaceChildren(el('div', { class: 'empty', text: (data && data.ok === false) ? errorMessage(data, '读取失败') : '暂无暂存候选' }))
       return
     }
-    box.replaceChildren(...items.map((item) => memoryItemCard(item, [
-      el('button', {
-        class: 'btn small primary', type: 'button', text: '通过',
-        onclick: () => reviewCandidate(item.id, 'approve'),
-      }),
-      el('button', {
-        class: 'btn small danger', type: 'button', text: '拒绝',
-        onclick: () => reviewCandidate(item.id, 'reject'),
-      }),
-    ])))
-  }
-
-  async function reviewCandidate(id, decision) {
-    if (!id) return
-    try {
-      const data = await api('/api/memory/review', { method: 'POST', body: { id, decision } })
-      if (data.ok === false) { toast(errorMessage(data, '审核失败'), 'error'); return }
-      toast(decision === 'approve' ? '已通过' : '已拒绝')
-      await loadMemory()
-    } catch (error) { handleError(error) }
+    box.replaceChildren(...items.map((item) => memoryItemCard(item)))
   }
 
   function renderMemorySnapshots(data) {
@@ -932,60 +913,8 @@
       return el('div', { class: 'item-card compact' },
         el('div', { class: 'item-head' },
           el('span', { class: 'badge', text: name || 'snapshot' }),
-          date ? el('span', { class: 'muted small', text: String(date).slice(0, 19).replace('T', ' ') }) : null,
-          el('button', {
-            class: 'btn small danger', type: 'button', text: '回滚',
-            onclick: () => rollbackSnapshot(name),
-          })))
+          date ? el('span', { class: 'muted small', text: String(date).slice(0, 19).replace('T', ' ') }) : null))
     }))
-  }
-
-  async function rollbackSnapshot(snapshot) {
-    if (!snapshot) return
-    if (!window.confirm(`确定回滚到快照 ${snapshot}？当前记忆会被覆盖。`)) return
-    try {
-      const data = await api('/api/memory/rollback', { method: 'POST', body: { snapshot } })
-      if (data.ok === false) { toast(errorMessage(data, '回滚失败'), 'error'); return }
-      toast('已回滚')
-      await loadMemory()
-    } catch (error) { handleError(error) }
-  }
-
-  async function createSnapshot() {
-    try {
-      const data = await api('/api/memory/snapshot', { method: 'POST', body: {} })
-      if (data.ok === false) { toast(errorMessage(data, '创建快照失败'), 'error'); return }
-      toast('已创建快照')
-      await loadMemory()
-    } catch (error) { handleError(error) }
-  }
-
-  async function consolidateMemory() {
-    const status = $('#memory-status')
-    status.className = 'status-text'
-    status.textContent = '正在整合…'
-    try {
-      const data = await api('/api/memory/consolidate', { method: 'POST', body: {} })
-      if (data.ok === false) {
-        status.className = 'status-text error'
-        status.textContent = `整合失败：${errorMessage(data, '未知错误')}`
-        toast(errorMessage(data, '整合失败'), 'error')
-        return
-      }
-      const parts = []
-      if (typeof data.pending === 'number') parts.push(`处理情景事件 ${data.pending} 条`)
-      if (typeof data.days === 'number') parts.push(`日摘要 ${data.days} 份`)
-      if (data.reflection) parts.push(`规则反思 ${data.reflection.duplicate ? '重复' : '已生成'}`)
-      if (typeof data.archived === 'number') parts.push(`归档 ${data.archived} 条`)
-      status.className = 'status-text ok'
-      status.textContent = `整合完成：${parts.join(' · ') || '无新事件'}`
-      toast('记忆整合完成')
-      await loadMemory()
-    } catch (error) {
-      status.className = 'status-text error'
-      status.textContent = `整合失败：${error?.message || '请求失败'}`
-      handleError(error)
-    }
   }
 
   async function searchMemory(event) {
@@ -1107,15 +1036,11 @@
     $('#tasks-refresh-btn').addEventListener('click', () => loadTasks().catch(handleError))
     $('#config-reload-btn').addEventListener('click', () => loadConfig().catch(handleError))
     $('#config-save-btn').addEventListener('click', saveConfig)
-    $('#memory-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
-    $('#persona-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
     $('#memory-filter-tabs').addEventListener('click', (event) => {
       const chip = event.target.closest('.chip')
       if (chip) setMemoryFilter(chip.dataset.filter)
     })
     $('#memory-search-form').addEventListener('submit', (event) => { searchMemory(event).catch(handleError) })
-    $('#memory-snapshot-btn').addEventListener('click', createSnapshot)
-    $('#memory-consolidate-btn').addEventListener('click', consolidateMemory)
     $('#login-refresh-btn').addEventListener('click', () => loadWhoami().catch(handleError))
     $('#login-start-btn').addEventListener('click', startLogin)
   }
