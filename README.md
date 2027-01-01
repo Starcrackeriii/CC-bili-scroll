@@ -39,7 +39,7 @@
 | **继承** | **视频来源与搜索** | 关键词搜索（排序 / 翻页 / 条数可配）、首页推荐流、关注 UP 近期投稿 | `bili_search`、`bili_recommend`、`bili_followings`、`bili_user_videos` |
 | **改进** | **视频筛选与选题** | 播放量硬底线 `minPlay` 默认 **8000**；软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；按「播放量 50 + 时效性 25 + 时长 15（3–30 分钟最佳）+ 互动 10」计算 `screen_score` 综合打分；关注 UP 源执行同一套筛选并优先于关键词搜索；方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配 | `minPlay`、`watchFollowings`、`searchSort`、`personaPrompt` |
 | **新增** | **UP 主查询 / 关注** | 按 UID 或自然语言查 UP 主，默认返回综合播放量（log 归一化 65%）与时效（180 天半衰期 35%）的候选视频；支持关注 / 取关 UP（写操作）；同时作为 MCP 工具与内部 Agent 工具注册 | `bili_query_up`、`bili_follow_up` |
-| **新增** | **一键三连** | 给指定 BV 视频点赞 + 投币 1 枚 + 收藏到默认收藏夹；写操作，仅手动显式调用（MCP 工具 / WebUI），不参与自动值班轮 | `bili_triple` |
+| **新增** | **一键三连** | 给指定 BV 视频点赞 + 投币 1 枚 + 收藏到默认收藏夹；写操作，仅手动显式调用（MCP 工具），不参与自动值班轮 | `bili_triple` |
 | **改进** | **内容阅读（字幕 / 评论 / 弹幕 / 封面 / 画面帧）** | B站字幕原文、热门评论、弹幕、封面、故事板画面帧（单次 1–6 帧，480×270）、多模态图片附件 | `bili_subtitle`、`bili_comments`、`bili_danmaku`、`bili_cover`、`bili_frames` |
 | **改进** | **本地音频转写（ASR）** | faster-whisper 本地转写，非阻塞任务、可轮询、可跨轮 / 重启取回 | `bili_transcribe_start`、`bili_transcribe_result`（`transcribe=true`） |
 | **新增** | **视频打包下载（video-pack）** | 用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件）把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线 / 元数据 / README；画面、音频、文本按时间轴对齐，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
@@ -51,7 +51,7 @@
 | **继承** | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
 | **新增** | **内置 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 会话或凭据；OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只从环境变量 / 项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
 | **新增** | **独立常驻 daemon + MCP 服务** | `awesome-bilibili-bot daemon` 拥有调度器、私信监听、内置 Agent Core、状态 / 任务存储，并在回环地址提供 MCP HTTP 端点；53 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（bearer 令牌鉴权） | `awesome-bilibili-bot mcp-stdio`、`awesome-bilibili-bot daemon`、`bili_tool_router` |
-| **新增** | **WebUI 管理面板** | daemon 同端口提供 `/ui` 页面：账号密码登录（默认 `admin` / `1234`，可用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改）后查看状态 / 自检、日报、任务（含取消）、配置编辑、记忆检索 / 自动归档查看 / 快照、扫码登录与快捷操作（手动刷一轮、一键三连）；API 复用 MCP 工具校验 | `http://<host>:38473/ui` |
+| **新增** | **WebUI 管理面板** | daemon 同端口提供 `/ui` 页面：账号密码登录（默认 `admin` / `1234`，可用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改）后查看状态 / 自检、日报、任务（含取消）、配置编辑、记忆检索 / 自动归档查看 / 快照、扫码登录与快捷操作（手动刷一轮）；API 复用 MCP 工具校验 | `http://<host>:38473/ui` |
 | **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不绑定 DSH 会话 / 模型；Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端通过同一桥接接入；客户端断开不影响后台调度 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
 | **新增** | **Docker 部署 + 内网 HTTP MCP** | Dockerfile / docker-compose / 入口脚本；app home 由宿主机共享文件夹挂载（登录凭证与运行数据共享）；显式 `BILI_DAEMON_ALLOW_REMOTE=1` 后可绑定 `0.0.0.0`，内网其他机器上的通用 Agent 用 Streamable HTTP + bearer 令牌接入；源码 node 部署仍默认只监听回环 | [Docker 部署](#docker)、`BILI_DAEMON_ALLOW_REMOTE` |
 | **新增** | **平台部署与常驻服务文档** | Linux / Windows 源码部署、Docker 部署；systemd 用户服务与 Windows 任务计划程序登录启动 / 失败重启指南；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |

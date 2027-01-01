@@ -19,7 +19,6 @@ function makeTools(calls) {
     if (name === 'bili_selfcheck') return ok({ ok: true, items: [{ name: 'config', ok: true, detail: 'ok' }] })
     if (name === 'bili_config_get') return ok({ ok: true, config: { perDay: 5, peakValley: false } })
     if (name === 'bili_config_update') return ok({ ok: true, applied: args.patch || {}, rejected: [], config: { perDay: 5, peakValley: false, ...(args.patch || {}) } })
-    if (name === 'bili_triple') return ok({ ok: true, bvid: args.bvid })
     if (name === 'bili_report_get') return ok({ ok: true, day: args.day, exists: true, content: '# 日报' })
     if (name === 'bili_task_cancel') return ok({ ok: true, taskId: args.taskId })
     if (name === 'bili_login_poll') return ok({ ok: true, state: 'waiting' })
@@ -122,26 +121,23 @@ test('webui api routes call validated tools and handle body errors', async (t) =
   assert.deepEqual((await patch.json()).applied, { perDay: 3 })
   assert.deepEqual(calls.at(-1), { name: 'bili_config_update', args: { patch: { perDay: 3 } } })
 
-  const triple = await fetch(`${base}/api/triple`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
-  })
-  assert.equal((await triple.json()).bvid, 'BV1aaaaaaaaa')
-  assert.deepEqual(calls.at(-1), { name: 'bili_triple', args: { bvid: 'BV1aaaaaaaaa' } })
-
-  const badJson = await fetch(`${base}/api/triple`, {
+  const badJson = await fetch(`${base}/api/memory/review`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{bad',
   })
   assert.equal(badJson.status, 400)
 
-  const tooLarge = await fetch(`${base}/api/triple`, {
-    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ bvid: 'x'.repeat(300 * 1024) }),
+  const tooLarge = await fetch(`${base}/api/memory/review`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x'.repeat(300 * 1024) }),
   })
   assert.equal(tooLarge.status, 413)
 
-  const wrongMethod = await fetch(`${base}/api/triple`, { headers: auth })
+  const wrongMethod = await fetch(`${base}/api/memory/review`, { headers: auth })
   assert.equal(wrongMethod.status, 405)
+
+  const tripleGone = await fetch(`${base}/api/triple`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
+  })
+  assert.equal(tripleGone.status, 404)
 
   const unknown = await fetch(`${base}/api/nope`, { headers: auth })
   assert.equal(unknown.status, 404)
@@ -166,11 +162,7 @@ test('webui api routes call validated tools and handle body errors', async (t) =
 
 test('webui returns structured service_unavailable when a tool is missing', async (t) => {
   const { base } = await startUi(t, { tools: [] })
-  const res = await fetch(`${base}/api/triple`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
-  })
+  const res = await fetch(`${base}/api/memory/stats`, { headers: auth })
   const body = await res.json()
   assert.equal(body.ok, false)
   assert.equal(body.error.code, 'service_unavailable')
@@ -189,7 +181,6 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
     stop() {},
     async call(name, args) {
       coreCalls.push({ name, args })
-      if (name === 'bili_triple') return { ok: true, bvid: args.bvid, result: { like: true, coin: true, fav: true } }
       return { ok: true, name, args }
     },
     async callRaw() { return { json: { ok: true }, images: [] } },
@@ -235,13 +226,9 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
   assert.equal(body.status.version.length > 0, true)
   assert.ok(Array.isArray(body.selfcheck.items))
 
-  const tripleRes = await fetch(`http://127.0.0.1:${started.port}/api/triple`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bvid: 'BV1aaaaaaaaa' }),
-  })
-  assert.equal((await tripleRes.json()).ok, true)
-  assert.equal(coreCalls.at(-1).name, 'bili_triple')
+  const reportsRes = await fetch(`http://127.0.0.1:${started.port}/api/reports`, { headers })
+  assert.equal(reportsRes.status, 200)
+  assert.equal((await reportsRes.json()).ok, true)
 })
 
 test('webui username/password login issues HttpOnly session cookie and logout revokes it', async (t) => {

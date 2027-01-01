@@ -223,26 +223,6 @@
     } catch (error) { handleError(error) } finally { btn.disabled = false }
   }
 
-  async function submitTriple(event) {
-    event.preventDefault()
-    const input = $('#triple-bvid')
-    const bvid = input.value.trim()
-    const box = $('#triple-result')
-    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) { toast('请输入正确的 BV 号', 'error'); return }
-    box.hidden = false
-    box.textContent = '执行中…'
-    try {
-      const data = await api('/api/triple', { method: 'POST', body: { bvid } })
-      box.textContent = pretty(data)
-      if (data.ok === false) toast(errorMessage(data, '一键三连失败'), 'error')
-      else toast(data.already ? '已经三连过了' : '一键三连完成')
-    } catch (error) {
-      box.textContent = ''
-      box.hidden = true
-      handleError(error)
-    }
-  }
-
   // ── Reports ─────────────────────────────────────────────────────────────
 
   async function loadReports() {
@@ -741,7 +721,6 @@
       if (btn) switchTab(btn.dataset.tab)
     })
     $('#run-btn').addEventListener('click', runManual)
-    $('#triple-form').addEventListener('submit', submitTriple)
     $('#tasks-refresh-btn').addEventListener('click', () => loadTasks().catch(handleError))
     $('#config-reload-btn').addEventListener('click', () => loadConfig().catch(handleError))
     $('#config-save-btn').addEventListener('click', saveConfig)
