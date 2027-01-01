@@ -61,6 +61,7 @@ import { createWebUiHandler } from '../lib/webui.mjs'
 import { loadProviderConfig } from '../lib/provider-config.mjs'
 import { ProviderError, createOpenAICompatibleProvider } from '../lib/provider/openai-compatible.mjs'
 import { loadCred } from '../lib/dm.mjs'
+import { loginPoll, loginStart, renderQrPng, saveCredential } from '../lib/login.mjs'
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
@@ -1328,6 +1329,27 @@ export async function startDaemon(options = {}) {
       return { action: 'ran', reason: 'ran', taskId: created.task_id, trigger: 'manual' }
     }
     const loginOption = opts.login !== undefined ? opts.login : opts.loginService
+    const defaultLoginOption = {
+      start: loginStart,
+      poll: loginPoll,
+      saveCredential: (credential) => saveCredential(home, credential),
+      renderQr: async (url) => {
+        try {
+          let pythonPath = 'python'
+          try {
+            const cfgNow = configStore.get()
+            if (cfgNow && typeof cfgNow.pythonPath === 'string' && cfgNow.pythonPath.trim()) pythonPath = cfgNow.pythonPath.trim()
+          } catch { /* fallback python */ }
+          const png = await renderQrPng(pythonPath, home, url)
+          if (!png) return null
+          const buffer = readFileSync(png)
+          if (!buffer || !buffer.length) return null
+          return `data:image/png;base64,${buffer.toString('base64')}`
+        } catch {
+          return null
+        }
+      },
+    }
     const exposedGroupsRaw = typeof env.BILI_MCP_EXPOSED_GROUPS === 'string' ? env.BILI_MCP_EXPOSED_GROUPS : ''
     const exposedGroups = exposedGroupsRaw.split(',').map((x) => x.trim()).filter(Boolean)
     const routerOnly = isTruthyFlag(env.BILI_MCP_ROUTER_ONLY)
@@ -1349,7 +1371,7 @@ export async function startDaemon(options = {}) {
       cancelTask,
       agentCore: realAgentCore,
       startManualDuty,
-      ...(loginOption !== undefined ? { login: loginOption } : {}),
+      ...(loginOption !== undefined ? { login: loginOption } : { login: defaultLoginOption }),
     })
 
     // 9. MCP HTTP 端点（仅回环 + bearer 鉴权）。
