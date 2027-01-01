@@ -101,8 +101,6 @@ docker compose up -d --build
 
 #### 在内网其他机器上注册 HTTP MCP
 
-端点：`http://<docker 宿主机 IP>:38473/mcp`；请求头 `Authorization: Bearer <token>`（令牌默认在 `./data/secrets/local-token`，或在 `.env` 用 `BILI_LOCAL_TOKEN` 自定义）。
-
 Claude Code 示例：
 
 ```bash
