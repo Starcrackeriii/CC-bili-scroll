@@ -76,7 +76,10 @@ test('webui serves static shell without auth and protects API with bearer token'
   assert.equal(page.status, 200)
   assert.match(page.headers.get('content-type'), /text\/html/)
   assert.match(page.headers.get('content-security-policy'), /default-src 'self'/)
-  assert.match(await page.text(), /awesome-bilibili-bot/)
+  const pageText = await page.text()
+  assert.match(pageText, /awesome-bilibili-bot/)
+  assert.equal(pageText.includes('1234'), false, 'login page must not display default password')
+  assert.equal(/默认账号/.test(pageText), false, 'login page must not display default credential hint')
 
   assert.equal((await fetch(`${base}/ui/app.js`)).status, 200)
   assert.equal((await fetch(`${base}/ui/style.css`)).status, 200)

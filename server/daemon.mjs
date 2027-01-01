@@ -1437,7 +1437,7 @@ export async function startDaemon(options = {}) {
     const webUiUrl = `http://${httpStarted.host.includes(':') && !httpStarted.host.startsWith('[') ? `[${httpStarted.host}]` : httpStarted.host}:${httpStarted.port}/ui`
     const setupHints = [
       `MCP stdio bridge: awesome-bilibili-bot mcp-stdio (BILI_DAEMON_URL=${httpStarted.endpoint})`,
-      `WebUI: ${webUiUrl} (username/password login; default admin / 1234, override BILI_WEBUI_USERNAME / BILI_WEBUI_PASSWORD)`,
+      `WebUI: ${webUiUrl} (username/password login; configure via BILI_WEBUI_USERNAME / BILI_WEBUI_PASSWORD)`,
       'local token: stored under app home secrets/local-token (never printed)',
       currentProvider.configured
         ? `provider: configured (${currentProvider.model} @ ${currentProvider.baseUrl}, images=${currentProvider.supportsImages ? 'on' : 'off'})`
