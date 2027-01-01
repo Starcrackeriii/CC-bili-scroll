@@ -248,3 +248,12 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 .persona-doc { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
 .persona-doc summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .persona-pre { max-height: 320px; margin-top: 8px; background: #fff; }
+
+/* Grouped memory filters */
+.memory-filter-groups { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.filter-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.filter-group-label { min-width: 128px; font-size: 12px; font-weight: 700; color: #374151; flex: 0 0 auto; }
+.filter-group-hint { font-weight: 400; color: var(--muted); }
+.filter-group-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.memory-legend { margin: 0 0 12px; line-height: 1.6; }
+@media (max-width: 760px) { .filter-group { align-items: flex-start; flex-direction: column; gap: 4px; } }

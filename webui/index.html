@@ -119,16 +119,32 @@
             <h2>记忆库</h2>
           </div>
           <p class="muted small">记忆由系统自动更新：值班轮写入情景事件 → 自动整合日摘要与规则反思 → 模型反思写入长期记忆 → 自动归档矛盾旧记忆；本页仅只读查看。</p>
-          <div class="memory-filter-tabs" id="memory-filter-tabs">
-            <button type="button" class="chip active" data-filter="core">全部长期记忆</button>
-            <button type="button" class="chip" data-filter="user">主人</button>
-            <button type="button" class="chip" data-filter="semantic">知识</button>
-            <button type="button" class="chip" data-filter="procedural">技能</button>
-            <button type="button" class="chip" data-filter="persona">人格</button>
-            <button type="button" class="chip" data-filter="episodic">情景事件</button>
-            <button type="button" class="chip" data-filter="archived">已归档</button>
-            <button type="button" class="chip" data-filter="candidate">候选区</button>
+          <div class="memory-filter-groups" id="memory-filter-tabs">
+            <div class="filter-group">
+              <div class="filter-group-label">长期记忆 <span class="filter-group-hint">（active 生效条目）</span></div>
+              <div class="filter-group-chips">
+                <button type="button" class="chip active" data-filter="core">全部</button>
+                <button type="button" class="chip" data-filter="user">主人</button>
+                <button type="button" class="chip" data-filter="semantic">知识</button>
+                <button type="button" class="chip" data-filter="procedural">技能</button>
+                <button type="button" class="chip" data-filter="persona">人格</button>
+              </div>
+            </div>
+            <div class="filter-group">
+              <div class="filter-group-label">短期事件</div>
+              <div class="filter-group-chips">
+                <button type="button" class="chip" data-filter="episodic">情景事件</button>
+              </div>
+            </div>
+            <div class="filter-group">
+              <div class="filter-group-label">状态视图 <span class="filter-group-hint">（跨所有类型）</span></div>
+              <div class="filter-group-chips">
+                <button type="button" class="chip" data-filter="archived">已归档</button>
+                <button type="button" class="chip" data-filter="candidate">候选区</button>
+              </div>
+            </div>
           </div>
+          <p class="muted small memory-legend">「长期记忆」由主人 / 知识 / 技能 / 人格四种 active 记忆组成（「全部」是它们的合计）；情景事件为短期事件，单独一类；已归档与候选区是按状态筛选的跨类型视图。</p>
           <form id="memory-search-form" class="inline-form memory-search-form">
             <input id="memory-search-input" type="text" placeholder="搜索记忆关键词（清空后按当前分类展示）" maxlength="200">
             <select id="memory-type-select">
