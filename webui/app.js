@@ -740,8 +740,13 @@
   function bindEvents() {
     $('#login-form').addEventListener('submit', async (event) => {
       event.preventDefault()
-      const token = $('#token-input').value.trim()
+      const raw = $('#token-input').value
+      const token = raw.replace(/[\s\u200b-\u200f\ufeff]/g, '')
       if (!token) { $('#login-error').textContent = '请输入令牌'; return }
+      if (!/^[A-Za-z0-9._~+/=-]{16,}$/.test(token)) {
+        $('#login-error').textContent = '令牌格式不对：只应粘贴 secrets/local-token 文件里的那串字母和数字，不要包含中文或说明文字'
+        return
+      }
       state.token = token
       try {
         await api('/api/overview')
