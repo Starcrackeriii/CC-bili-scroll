@@ -275,6 +275,7 @@
       list.replaceChildren(el('div', { class: 'empty', text: '暂无日报' }))
       $('#report-content').replaceChildren(el('div', { class: 'empty', text: '生成日报后会显示在这里' }))
       $('#report-viewers').replaceChildren()
+      $('#report-tail-card').hidden = true
       $('#report-title').textContent = '暂无日报'
       return
     }
@@ -294,25 +295,36 @@
   function parseReportBlocks(md) {
     const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n')
     const blocks = []
+    const preamble = []
+    const tail = []
     let current = null
+    let inTail = false
+    const isMediaLine = (line) => /^!\[[^\]]*\]\((?:covers\/|frames\/)[^)]+\)\s*$/.test(line.trim())
     for (const line of lines) {
       const trimmed = line.trim()
       const heading = /^#{2,4}\s*\*{0,2}\s*(BV[0-9A-Za-z]{10})\b/.exec(trimmed)
       if (heading) {
-        current = { bvid: heading[1], title: '', up: '', tier: '', why: '', oneLine: '', cover: null, frames: [], media: [] }
+        inTail = false
+        current = { bvid: heading[1], title: '', up: '', tier: '', why: '', oneLine: '', cover: null, frames: [], media: [], lines: [] }
         blocks.push(current)
         continue
       }
-      if (!current) continue
-      const cover = /^!\[[^\]]*\]\((covers\/BV[0-9A-Za-z]{10}\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
-      if (cover) { current.cover = cover[1]; continue }
-      const frame = /^!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
-      if (frame) {
-        const t = /(\d+(?:\.\d+)?)s\.(?:jpg|jpeg|png|webp)$/.exec(frame[2])
-        const sec = t ? Number(t[1]) : current.frames.length * 2
-        current.frames.push({ file: frame[2], alt: frame[1] || `画面 ${sec.toFixed(1)}s`, sec })
-        continue
+      if (!inTail && /^##\s+/.test(trimmed) && !heading) { inTail = true; current = null }
+      if (!inTail && /^(总结|备注)[：:]/.test(trimmed) && current) { inTail = true; current = null }
+      if (inTail) { tail.push(line); continue }
+      if (!current) { preamble.push(line); continue }
+      if (isMediaLine(line)) {
+        const cover = /^!\[[^\]]*\]\((covers\/BV[0-9A-Za-z]{10}\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
+        if (cover) { current.cover = cover[1]; continue }
+        const frame = /^!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)$/.exec(trimmed)
+        if (frame) {
+          const t = /(\d+(?:\.\d+)?)s\.(?:jpg|jpeg|png|webp)$/.exec(frame[2])
+          const sec = t ? Number(t[1]) : current.frames.length * 2
+          current.frames.push({ file: frame[2], alt: frame[1] || `画面 ${sec.toFixed(1)}s`, sec })
+          continue
+        }
       }
+      current.lines.push(line)
       const titleM = /^标题[：:]\s*(.+)$/.exec(trimmed)
       if (titleM && !current.title) { current.title = titleM[1].trim(); continue }
       const upM = /^UP[：:]\s*(.+)$/i.exec(trimmed)
@@ -327,6 +339,7 @@
     for (const block of blocks) {
       const summary = block.oneLine || block.why || block.title || ''
       const title = block.title || block.bvid
+      block.text = block.lines.join('\n').trim()
       if (block.cover) {
         block.media.push({
           kind: 'cover', file: block.cover, bvid: block.bvid, title, summary, tier: block.tier,
@@ -342,7 +355,7 @@
         })
       }
     }
-    return blocks
+    return { blocks, preamble: preamble.join('\n').trim(), tail: tail.join('\n').trim() }
   }
 
   function mediaUrl(file) {
@@ -400,13 +413,17 @@
     if (!viewer.items.length) {
       mediaBox.replaceChildren(el('div', { class: 'empty', text: '这份日报没有封面或画面帧' }))
     }
+    const textNode = block.text
+      ? el('div', { class: 'video-report-text markdown-body', html: renderMarkdown(block.text) })
+      : null
     return {
       node: el('div', { class: 'card report-video-card' },
         el('div', { class: 'report-viewer' },
           el('div', { class: 'report-stage' }, mediaBox, infoBox),
           el('aside', { class: 'report-media-side' },
             el('h3', { text: '封面与画面时间轴' }),
-            listBox))),
+            listBox)),
+        textNode),
     }
   }
 
@@ -414,7 +431,6 @@
     const box = $('#report-viewers')
     const nodes = []
     for (const block of blocks) {
-      if (!block.media.length) continue
       nodes.push(createVideoViewer(block).node)
     }
     box.replaceChildren(...nodes)
@@ -427,19 +443,27 @@
     if (data.ok === false) {
       box.replaceChildren(el('div', { class: 'empty', text: errorMessage(data, '读取失败') }))
       $('#report-viewers').replaceChildren()
+      $('#report-tail-card').hidden = false
       return
     }
     if (!data.exists) {
       box.replaceChildren(el('div', { class: 'empty', text: '这一天没有日报' }))
       $('#report-viewers').replaceChildren()
+      $('#report-tail-card').hidden = false
       return
     }
     const content = typeof data.content === 'string' ? data.content : (typeof data.text === 'string' ? data.text : '')
-    const blocks = parseReportBlocks(content)
-    renderReportViewers(blocks)
-    // 媒体(封面/画面帧)在各视频自己的左右结构里展示，正文只保留文字与链接
-    const textOnly = content.replace(/^!\[[^\]]*\]\((?:covers\/|frames\/)[^)]+\)\s*$/gm, '')
-    box.innerHTML = renderMarkdown(textOnly)
+    const parsed = parseReportBlocks(content)
+    renderReportViewers(parsed.blocks)
+    const tailText = parsed.tail || parsed.preamble.replace(/^#\s*刷B站日报.*$/m, '').trim()
+    const tailCard = $('#report-tail-card')
+    if (tailText) {
+      tailCard.hidden = false
+      box.innerHTML = renderMarkdown(tailText)
+    } else {
+      tailCard.hidden = true
+      box.replaceChildren()
+    }
   }
 
   // ── Tasks ───────────────────────────────────────────────────────────────

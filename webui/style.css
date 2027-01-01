@@ -232,3 +232,6 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 .report-video-card { padding: 14px; margin-bottom: 0; }
 .report-video-card .report-viewer { padding: 0; }
 .badge.tier { background: #fff7ed; color: #c2410c; }
+.video-report-text { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.video-report-text p { margin: 5px 0; }
+.video-report-text h1, .video-report-text h2, .video-report-text h3 { margin: 10px 0 6px; }
