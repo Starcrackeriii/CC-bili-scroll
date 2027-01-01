@@ -796,20 +796,52 @@
     const cards = []
     for (const type of ['user', 'semantic', 'episodic', 'procedural', 'persona']) {
       const c = counts[type] || {}
-      cards.push(statCard(MEMORY_TYPE_LABELS[type] || type, String(c.active ?? 0), `共 ${c.total ?? 0} 条`))
+      cards.push(statCard(type === 'persona' ? '人格记忆' : (MEMORY_TYPE_LABELS[type] || type), String(c.active ?? 0), `共 ${c.total ?? 0} 条`))
     }
-    cards.push(statCard('待审核候选', String(stats.candidates ?? 0), '自动生效模式下通常为 0'))
+    cards.push(statCard('暂存候选', String(stats.candidates ?? 0), '自动生效模式下通常为 0'))
     cards.push(statCard('索引', `${stats.indexBytes ?? 0} B`, 'memory/INDEX.md'))
     box.replaceChildren(...cards)
   }
 
+  function renderPersona(data) {
+    const metaBox = $('#persona-meta')
+    const memBox = $('#persona-memories')
+    const docsBox = $('#persona-docs')
+    if (!data || data.ok === false) {
+      metaBox.replaceChildren(el('div', { class: 'empty', text: errorMessage(data || {}, '读取人格信息失败') }))
+      memBox.replaceChildren()
+      docsBox.replaceChildren()
+      return
+    }
+    const meta = []
+    if (data.personaSource) meta.push(el('div', { class: 'persona-field' }, el('span', { class: 'persona-label', text: 'personaSource' }), el('code', { text: data.personaSource })))
+    if (data.personaPrompt) meta.push(el('div', { class: 'persona-field' }, el('span', { class: 'persona-label', text: 'personaPrompt' }), el('span', { class: 'persona-text', text: data.personaPrompt })))
+    if (!meta.length) meta.push(el('div', { class: 'empty', text: '未配置额外 personaPrompt / personaSource，当前使用默认值班章程。' }))
+    metaBox.replaceChildren(...meta)
+    const memories = Array.isArray(data.memories) ? data.memories : []
+    memBox.replaceChildren()
+    if (memories.length) {
+      memBox.append(el('div', { class: 'persona-subtitle', text: `人格记忆（${memories.length}）` }))
+      for (const item of memories) memBox.append(memoryItemCard(item))
+    } else {
+      memBox.append(el('div', { class: 'empty', text: '暂无自动沉淀的人格记忆（persona）' }))
+    }
+    const docs = Array.isArray(data.docs) ? data.docs : []
+    docsBox.replaceChildren(...docs.map((doc, i) => el('details', { class: 'persona-doc', ...(i === 0 ? { open: true } : {}) },
+      el('summary', { text: doc.name }),
+      el('pre', { class: 'result-box persona-pre', text: doc.content || '' }))))
+    if (!docs.length) docsBox.append(el('div', { class: 'empty', text: '未找到 memory/persona/*.md 文档' }))
+  }
+
   async function loadMemory() {
-    const [stats, profile, candidates, snapshots] = await Promise.all([
+    const [stats, profile, candidates, snapshots, persona] = await Promise.all([
       api('/api/memory/stats'),
       api('/api/memory/profile'),
       api('/api/memory/candidates'),
       api('/api/memory/snapshots'),
+      api('/api/persona'),
     ])
+    renderPersona(persona)
     renderMemoryStats(stats)
     $('#memory-profile').textContent = profile && profile.ok !== false
       ? (profile.USER_MD || '（暂无 USER.md 内容）')
@@ -929,12 +961,31 @@
   }
 
   async function consolidateMemory() {
+    const status = $('#memory-status')
+    status.className = 'status-text'
+    status.textContent = '正在整合…'
     try {
       const data = await api('/api/memory/consolidate', { method: 'POST', body: {} })
-      if (data.ok === false) { toast(errorMessage(data, '整合失败'), 'error'); return }
+      if (data.ok === false) {
+        status.className = 'status-text error'
+        status.textContent = `整合失败：${errorMessage(data, '未知错误')}`
+        toast(errorMessage(data, '整合失败'), 'error')
+        return
+      }
+      const parts = []
+      if (typeof data.pending === 'number') parts.push(`处理情景事件 ${data.pending} 条`)
+      if (typeof data.days === 'number') parts.push(`日摘要 ${data.days} 份`)
+      if (data.reflection) parts.push(`规则反思 ${data.reflection.duplicate ? '重复' : '已生成'}`)
+      if (typeof data.archived === 'number') parts.push(`归档 ${data.archived} 条`)
+      status.className = 'status-text ok'
+      status.textContent = `整合完成：${parts.join(' · ') || '无新事件'}`
       toast('记忆整合完成')
       await loadMemory()
-    } catch (error) { handleError(error) }
+    } catch (error) {
+      status.className = 'status-text error'
+      status.textContent = `整合失败：${error?.message || '请求失败'}`
+      handleError(error)
+    }
   }
 
   async function searchMemory(event) {
@@ -1057,6 +1108,7 @@
     $('#config-reload-btn').addEventListener('click', () => loadConfig().catch(handleError))
     $('#config-save-btn').addEventListener('click', saveConfig)
     $('#memory-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
+    $('#persona-reload-btn').addEventListener('click', () => loadMemory().catch(handleError))
     $('#memory-filter-tabs').addEventListener('click', (event) => {
       const chip = event.target.closest('.chip')
       if (chip) setMemoryFilter(chip.dataset.filter)

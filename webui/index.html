@@ -107,14 +107,25 @@
 
       <section id="tab-memory" class="panel">
         <div id="memory-stats" class="cards"></div>
+        <div class="card persona-card">
+          <div class="card-head">
+            <h2>机器人人格与值班章程</h2>
+            <button id="persona-reload-btn" class="btn ghost" type="button">刷新</button>
+          </div>
+          <div id="persona-meta" class="persona-meta"></div>
+          <div id="persona-memories" class="item-list"></div>
+          <div id="persona-docs"></div>
+        </div>
         <div class="card">
           <div class="card-head">
             <h2>记忆库</h2>
             <div class="button-row">
-              <button id="memory-consolidate-btn" class="btn ghost" type="button">立即整合</button>
+              <button id="memory-consolidate-btn" class="btn ghost" type="button" title="把新情景事件汇总为日摘要与规则反思，并归档过期记忆（本地执行，不调用模型）">立即整合</button>
               <button id="memory-reload-btn" class="btn ghost" type="button">刷新</button>
             </div>
           </div>
+          <p class="muted small">「立即整合」= 把新情景事件按天汇总成日摘要、按规则生成反思记忆并归档过期记忆（本地确定性，不花 token；模型反思由值班轮自动触发）。</p>
+          <p id="memory-status" class="status-text"></p>
           <div class="memory-filter-tabs" id="memory-filter-tabs">
             <button type="button" class="chip active" data-filter="core">核心记忆</button>
             <button type="button" class="chip" data-filter="user">主人</button>

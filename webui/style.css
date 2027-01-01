@@ -238,3 +238,13 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 .run-status { margin-top: 10px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .run-status.ok { color: var(--green); }
 .run-status.error { color: var(--red); }
+
+/* Persona card */
+.persona-meta { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.persona-field { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; font-size: 13px; }
+.persona-label { font-size: 11px; font-weight: 700; color: var(--muted); background: #f1f5f9; border-radius: 6px; padding: 2px 7px; flex: 0 0 auto; }
+.persona-text { white-space: pre-wrap; overflow-wrap: anywhere; flex: 1 1 240px; }
+.persona-subtitle { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 6px; }
+.persona-doc { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
+.persona-doc summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.persona-pre { max-height: 320px; margin-top: 8px; background: #fff; }
