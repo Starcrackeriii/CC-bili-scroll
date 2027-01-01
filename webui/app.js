@@ -13,6 +13,8 @@
     loginTimer: null,
     toastTimer: null,
     pollTimer: null,
+    runPollTimer: null,
+    activeDutyTaskId: null,
   }
 
   const $ = (sel, root = document) => root.querySelector(sel)
@@ -252,17 +254,92 @@
     const sub = $('#header-sub')
     if (sub) sub.textContent = `v${s.version || ''} · 管理面板`
     $('#overview-raw').textContent = pretty({ status: s, selfcheck: sc })
+    await checkRunStatus().catch(() => {})
+  }
+
+  function setRunStatus(text, tone = '') {
+    const box = $('#run-status')
+    if (!box) return
+    box.textContent = text
+    box.className = `run-status ${tone}`.trim()
+  }
+
+  function stopRunPolling() {
+    if (state.runPollTimer) { clearInterval(state.runPollTimer); state.runPollTimer = null }
+  }
+
+  async function checkRunStatus() {
+    const data = await api('/api/tasks?limit=10')
+    const items = Array.isArray(data.items) ? data.items : []
+    const btn = $('#run-btn')
+    const active = items.find((task) => task.kind === 'duty_round' && (task.state === 'queued' || task.state === 'running'))
+    if (active) {
+      state.activeDutyTaskId = active.taskId
+      if (btn) { btn.disabled = true; btn.textContent = '运行中…' }
+      setRunStatus(`任务 ${active.taskId.slice(0, 8)} 正在运行（${active.stage || active.state}），完成后会自动更新…`)
+      if (!state.runPollTimer) {
+        state.runPollTimer = setInterval(() => {
+          if (state.tab !== 'overview') { stopRunPolling(); return }
+          checkRunStatus().catch(() => {})
+        }, 3000)
+      }
+      return
+    }
+    const prevId = state.activeDutyTaskId
+    state.activeDutyTaskId = null
+    stopRunPolling()
+    if (btn) { btn.disabled = false; btn.textContent = '开始' }
+    if (prevId) {
+      const latest = items.find((task) => task.taskId === prevId)
+      if (latest) {
+        if (latest.state === 'completed') {
+          setRunStatus(`任务已完成：${latest.summary || '本轮结束'}（${String(latest.finishedAt || latest.updatedAt || '').replace('T', ' ').slice(0, 19)}）`, 'ok')
+          toast('手动值班轮已完成')
+        } else if (latest.state === 'failed') {
+          setRunStatus(`任务失败：${latest.error?.message || latest.error?.code || '未知错误'}`, 'error')
+          toast('手动值班轮失败', 'error')
+        } else {
+          setRunStatus(`任务${latest.state === 'cancelled' ? '已取消' : '结束'}：${latest.state}`, latest.state === 'cancelled' ? '' : 'error')
+        }
+      }
+      return
+    }
+    const latestDuty = items.find((task) => task.kind === 'duty_round')
+    if (latestDuty) {
+      setRunStatus(`最近一轮：${latestDuty.state} · ${String(latestDuty.finishedAt || latestDuty.updatedAt || '').replace('T', ' ').slice(0, 19)}${latestDuty.summary ? ` · ${latestDuty.summary.slice(0, 60)}` : ''}`)
+    } else {
+      setRunStatus('当前没有值班任务')
+    }
   }
 
   async function runManual() {
     const btn = $('#run-btn')
     btn.disabled = true
+    setRunStatus('正在提交任务…')
     try {
       const data = await api('/api/run', { method: 'POST', body: {} })
-      if (data.ok === false) { toast(errorMessage(data, '启动失败'), 'error'); return }
+      if (data.ok === false) {
+        if (data.error && data.error.code === 'run_busy') {
+          setRunStatus(`已有值班轮正在运行${data.activeTaskId ? `（${data.activeTaskId.slice(0, 8)}）` : ''}，请等待本轮完成`, 'error')
+          toast('已有值班轮正在运行', 'error')
+          await checkRunStatus().catch(() => {})
+          return
+        }
+        setRunStatus(`启动失败：${errorMessage(data, '未知错误')}`, 'error')
+        toast(errorMessage(data, '启动失败'), 'error')
+        btn.disabled = false
+        return
+      }
+      state.activeDutyTaskId = data.taskId || null
+      setRunStatus(`任务 ${String(data.taskId || '').slice(0, 8)} 已提交，正在刷视频…`)
       toast(`已启动任务 ${data.taskId || ''}`)
+      await checkRunStatus().catch(() => {})
       loadOverview().catch(() => {})
-    } catch (error) { handleError(error) } finally { btn.disabled = false }
+    } catch (error) {
+      if (error.code !== 'unauthorized') setRunStatus(`启动失败：${error.message}`, 'error')
+      handleError(error)
+      btn.disabled = false
+    }
   }
 
   // ── Reports ─────────────────────────────────────────────────────────────
