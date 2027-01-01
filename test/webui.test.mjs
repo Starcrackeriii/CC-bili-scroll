@@ -70,16 +70,26 @@ test('webui serves static shell without auth and protects API with bearer token'
 
   const root = await fetch(`${base}/`, { redirect: 'manual' })
   assert.equal(root.status, 302)
-  assert.equal(root.headers.get('location'), '/ui')
+  assert.equal(root.headers.get('location'), '/login')
 
-  const page = await fetch(`${base}/ui`)
-  assert.equal(page.status, 200)
-  assert.match(page.headers.get('content-type'), /text\/html/)
-  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/)
-  const pageText = await page.text()
-  assert.match(pageText, /awesome-bilibili-bot/)
-  assert.equal(pageText.includes('1234'), false, 'login page must not display default password')
-  assert.equal(/默认账号/.test(pageText), false, 'login page must not display default credential hint')
+  const uiUnauth = await fetch(`${base}/ui`, { redirect: 'manual' })
+  assert.equal(uiUnauth.status, 302)
+  assert.equal(uiUnauth.headers.get('location'), '/login?next=%2Fui')
+
+  const loginPage = await fetch(`${base}/login`)
+  assert.equal(loginPage.status, 200)
+  assert.match(loginPage.headers.get('content-type'), /text\/html/)
+  assert.match(loginPage.headers.get('content-security-policy'), /default-src 'self'/)
+  const loginText = await loginPage.text()
+  assert.match(loginText, /登录管理面板/)
+  assert.equal(loginText.includes('1234'), false, 'login page must not display default password')
+  assert.equal(/默认账号/.test(loginText), false, 'login page must not display default credential hint')
+  assert.equal((await fetch(`${base}/login.js`)).status, 200)
+
+  const authedPage = await fetch(`${base}/ui`, { headers: auth })
+  assert.equal(authedPage.status, 200)
+  const pageText = await authedPage.text()
+  assert.match(pageText, /管理面板/)
 
   assert.equal((await fetch(`${base}/ui/app.js`)).status, 200)
   assert.equal((await fetch(`${base}/ui/style.css`)).status, 200)
@@ -196,9 +206,12 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
   assert.match(started.webUiUrl, /\/ui$/)
   assert.ok(started.setupHints.some((line) => line.includes('/ui')))
 
-  const pub = await fetch(started.webUiUrl.replace(/\/$/, ''))
-  assert.equal(pub.status, 200)
-  assert.match(await pub.text(), /管理面板/)
+  const pubRaw = await fetch(started.webUiUrl.replace(/\/$/, ''), { redirect: 'manual' })
+  assert.equal(pubRaw.status, 302)
+  assert.match(pubRaw.headers.get('location'), /^\/login\?next=/)
+  const loginPage = await fetch(`http://127.0.0.1:${started.port}/login`)
+  assert.equal(loginPage.status, 200)
+  assert.match(await loginPage.text(), /登录管理面板/)
 
   const unauth = await fetch(`http://127.0.0.1:${started.port}/api/overview`)
   assert.equal(unauth.status, 401)
@@ -211,6 +224,9 @@ test('daemon serves WebUI and full tool-backed API even with MCP router-only exp
   const cookie = login.headers.get('set-cookie').split(';')[0]
   const cookieOverview = await fetch(`http://127.0.0.1:${started.port}/api/overview`, { headers: { Cookie: cookie } })
   assert.equal(cookieOverview.status, 200)
+  const cookiePage = await fetch(`http://127.0.0.1:${started.port}/ui`, { headers: { Cookie: cookie } })
+  assert.equal(cookiePage.status, 200)
+  assert.match(await cookiePage.text(), /管理面板/)
   const headers = { Authorization: `Bearer ${token}` }
   const overview = await fetch(`http://127.0.0.1:${started.port}/api/overview`, { headers })
   assert.equal(overview.status, 200)
@@ -258,6 +274,12 @@ test('webui username/password login issues HttpOnly session cookie and logout re
   assert.equal(overview.status, 200)
   assert.equal((await overview.json()).status.version, '9.9.9')
 
+  const uiWithCookie = await fetch(`${base}/ui`, { headers: { Cookie: cookie } })
+  assert.equal(uiWithCookie.status, 200)
+  const loginWhenAuthed = await fetch(`${base}/login`, { headers: { Cookie: cookie }, redirect: 'manual' })
+  assert.equal(loginWhenAuthed.status, 302)
+  assert.equal(loginWhenAuthed.headers.get('location'), '/ui')
+
   const session = await fetch(`${base}/api/session`, { headers: { Cookie: cookie } })
   assert.equal((await session.json()).username, 'admin')
 
@@ -267,6 +289,9 @@ test('webui username/password login issues HttpOnly session cookie and logout re
 
   const afterLogout = await fetch(`${base}/api/overview`, { headers: { Cookie: cookie } })
   assert.equal(afterLogout.status, 401)
+  const uiAfterLogout = await fetch(`${base}/ui`, { headers: { Cookie: cookie }, redirect: 'manual' })
+  assert.equal(uiAfterLogout.status, 302)
+  assert.equal(uiAfterLogout.headers.get('location'), '/login?next=%2Fui')
 })
 
 test('webui supports custom credentials, login method checks, and failed-login throttling', async (t) => {

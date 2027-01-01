@@ -110,7 +110,7 @@
     let data = null
     if (res.status === 401 || res.status === 403) {
       try { data = await res.json() } catch { data = null }
-      if (!options.noAuthRedirect) showLogin('登录已失效，请重新登录')
+      if (!options.noAuthRedirect) redirectToLogin()
       const err = new Error(errorMessage(data, 'unauthorized'))
       err.code = 'unauthorized'
       throw err
@@ -121,25 +121,18 @@
     return data
   }
 
-  function showLogin(message = '') {
-    $('#app-view').hidden = true
-    $('#login-view').hidden = false
-    $('#login-error').textContent = message
+  function redirectToLogin() {
     stopLoginPolling()
     stopTaskPolling()
-  }
-
-  function showApp() {
-    $('#login-view').hidden = true
-    $('#app-view').hidden = false
+    const next = encodeURIComponent(window.location.pathname + window.location.search)
+    window.location.replace(`/login?next=${next}`)
   }
 
   async function logout() {
     stopLoginPolling()
     stopTaskPolling()
-    try { await api('/api/logout', { method: 'POST', body: {} }) } catch { /* ignore */ }
-    $('#login-password').value = ''
-    showLogin('')
+    try { await api('/api/logout', { method: 'POST', body: {}, noAuthRedirect: true }) } catch { /* ignore */ }
+    window.location.replace('/login')
   }
 
   function statCard(label, value, sub, tone = '') {
@@ -741,26 +734,6 @@
   // ── Boot ────────────────────────────────────────────────────────────────
 
   function bindEvents() {
-    $('#login-form').addEventListener('submit', async (event) => {
-      event.preventDefault()
-      const username = $('#login-username').value.trim()
-      const password = $('#login-password').value
-      if (!username || !password) { $('#login-error').textContent = '请输入账号和密码'; return }
-      const btn = event.submitter || $('#login-form button[type="submit"]')
-      if (btn) btn.disabled = true
-      try {
-        const data = await api('/api/login', { method: 'POST', body: { username, password }, noAuthRedirect: true })
-        if (data.ok === false) { $('#login-error').textContent = errorMessage(data, '登录失败'); return }
-        $('#login-password').value = ''
-        $('#login-error').textContent = ''
-        showApp()
-        switchTab('overview')
-      } catch (error) {
-        $('#login-error').textContent = `登录失败：${error.message}`
-      } finally {
-        if (btn) btn.disabled = false
-      }
-    })
     $('#logout-btn').addEventListener('click', logout)
     $('#refresh-btn').addEventListener('click', refreshCurrent)
     $('#tabs').addEventListener('click', (event) => {
@@ -780,15 +753,9 @@
     $('#login-start-btn').addEventListener('click', startLogin)
   }
 
-  async function boot() {
+  function boot() {
     bindEvents()
-    try {
-      await api('/api/overview')
-      showApp()
-      switchTab('overview')
-    } catch {
-      showLogin('')
-    }
+    switchTab('overview')
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot)

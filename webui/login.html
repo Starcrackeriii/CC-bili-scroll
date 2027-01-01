@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · awesome-bilibili-bot</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <div class="login-screen">
+    <form id="login-form" class="login-card" autocomplete="off">
+      <div class="login-badge">bili</div>
+      <h1>awesome-bilibili-bot</h1>
+      <p class="muted">登录管理面板</p>
+      <label class="field-label" for="login-username">账号</label>
+      <input id="login-username" type="text" autocomplete="username" spellcheck="false" placeholder="请输入账号">
+      <label class="field-label" for="login-password">密码</label>
+      <input id="login-password" type="password" autocomplete="current-password" placeholder="请输入密码">
+      <button type="submit" class="btn primary wide">登录</button>
+      <p id="login-error" class="error-text" role="alert"></p>
+    </form>
+  </div>
+  <script src="/login.js"></script>
+</body>
+</html>
