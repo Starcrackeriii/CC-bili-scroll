@@ -254,7 +254,63 @@
     const sub = $('#header-sub')
     if (sub) sub.textContent = `v${s.version || ''} · 管理面板`
     $('#overview-raw').textContent = pretty({ status: s, selfcheck: sc })
-    await checkRunStatus().catch(() => {})
+    await Promise.all([
+      checkRunStatus().catch(() => {}),
+      loadTokenStats().catch(() => {}),
+    ])
+  }
+
+  function fmtNumber(value) {
+    const n = Number(value)
+    return Number.isFinite(n) ? n.toLocaleString('zh-CN') : '0'
+  }
+
+  function fmtTime(value) {
+    if (!value) return '—'
+    return String(value).replace('T', ' ').slice(0, 19)
+  }
+
+  async function loadTokenStats() {
+    const data = await api('/api/token-stats?limit=20')
+    const today = data.today || null
+    const history = Array.isArray(data.history) ? data.history : []
+    const summary = $('#token-summary')
+    const body = $('#token-history')
+    if (!today) {
+      summary.replaceChildren(el('div', { class: 'empty', text: '暂无 Token 统计（完成一轮值班任务后显示）' }))
+      body.replaceChildren(el('tr', null, el('td', { colspan: '7', class: 'empty', text: '暂无记录' })))
+      return
+    }
+    const cacheSub = (today.cacheHitTokens !== undefined || today.cacheMissTokens !== undefined)
+      ? `缓存命中 ${fmtNumber(today.cacheHitTokens || 0)} / 未命中 ${fmtNumber(today.cacheMissTokens || 0)}`
+      : '未区分缓存'
+    summary.replaceChildren(
+      statCard('今日轮数', String(today.rounds ?? 0), today.day || ''),
+      statCard('今日输入', fmtNumber(today.inputTokens), cacheSub),
+      statCard('今日输出', fmtNumber(today.outputTokens)),
+      statCard('今日合计', fmtNumber(today.totalTokens)),
+      statCard('其中记忆反思', fmtNumber(today.memoryTotalTokens || 0), `输入 ${fmtNumber(today.memoryInputTokens || 0)} / 输出 ${fmtNumber(today.memoryOutputTokens || 0)}`),
+    )
+    if (!history.length) {
+      body.replaceChildren(el('tr', null, el('td', { colspan: '7', class: 'empty', text: '暂无单轮记录' })))
+      return
+    }
+    body.replaceChildren(...history.map((item) => {
+      const cache = (item.cacheHitTokens !== undefined || item.cacheMissTokens !== undefined)
+        ? `（命中 ${fmtNumber(item.cacheHitTokens || 0)} / 未命中 ${fmtNumber(item.cacheMissTokens || 0)}）`
+        : ''
+      const mem = item.memoryTotalTokens !== undefined
+        ? `${fmtNumber(item.memoryTotalTokens)}（输入 ${fmtNumber(item.memoryInputTokens || 0)} / 输出 ${fmtNumber(item.memoryOutputTokens || 0)}）`
+        : '—'
+      return el('tr', null,
+        el('td', { text: fmtTime(item.at) }),
+        el('td', null, el('span', { class: 'badge', text: item.trigger === 'manual' ? '手动' : (item.trigger === 'auto' ? '自动' : (item.trigger || '—')) })),
+        el('td', { text: item.taskId ? item.taskId.slice(0, 8) : '—' }),
+        el('td', { text: `${fmtNumber(item.inputTokens)}${cache}` }),
+        el('td', { text: fmtNumber(item.outputTokens) }),
+        el('td', { text: fmtNumber(item.totalTokens) }),
+        el('td', { text: mem }))
+    }))
   }
 
   function setRunStatus(text, tone = '') {
@@ -565,16 +621,20 @@
     const items = Array.isArray(data.items) ? data.items : []
     const body = $('#tasks-body')
     if (!items.length) {
-      body.replaceChildren(el('tr', null, el('td', { colspan: '7', class: 'empty', text: '暂无任务' })))
+      body.replaceChildren(el('tr', null, el('td', { colspan: '8', class: 'empty', text: '暂无任务' })))
       return
     }
     const rows = items.map((task) => {
       const detail = task.error && task.error.message ? `${task.error.code || 'error'}: ${task.error.message}` : (task.summary || '')
       const canCancel = task.state === 'queued' || task.state === 'running'
+      const tokenText = task.usage && Number.isFinite(Number(task.usage.totalTokens))
+        ? fmtNumber(task.usage.totalTokens)
+        : '—'
       return el('tr', null,
         el('td', null, stateBadge(task.state)),
         el('td', { text: task.kind || '—' }),
         el('td', { text: task.trigger || '—' }),
+        el('td', { text: tokenText }),
         el('td', { text: task.createdAt || '—' }),
         el('td', { text: task.updatedAt || '—' }),
         el('td', { text: detail }),

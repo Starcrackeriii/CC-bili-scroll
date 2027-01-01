@@ -1607,7 +1607,7 @@ test('legacy state.json windows and manual cooldown are consumed read-only', asy
   })
 })
 
-test('duty rounds append token usage to the report and track daily totals', async () => {
+test('duty rounds store token usage structurally (not in report markdown) and track daily totals', async () => {
   const usage = { inputTokens: 100, outputTokens: 20, totalTokens: 120 }
   await withWorld({
     now: MONDAY_NOON,
@@ -1621,14 +1621,17 @@ test('duty rounds append token usage to the report and track daily totals', asyn
     await world.service.waitForIdle()
     const day = world.time.day()
     const report = world.stateStore.readReport({ day })
-    assert.match(report, /Token 消耗/)
-    assert.match(report, /本轮：输入 100 \/ 输出 20 \/ 合计 120/)
+    assert.equal(/Token 消耗/.test(report), false)
     let state = world.stateStore.readState()
     assert.equal(state.tokenUsage.day, day)
     assert.equal(state.tokenUsage.rounds, 1)
     assert.equal(state.tokenUsage.inputTokens, 100)
     assert.equal(state.tokenUsage.outputTokens, 20)
     assert.equal(state.tokenUsage.totalTokens, 120)
+    assert.equal(state.tokenUsage.history.length, 1)
+    assert.equal(state.tokenUsage.history[0].trigger, 'auto')
+    assert.equal(state.tokenUsage.history[0].inputTokens, 100)
+    assert.equal(state.tokenUsage.history[0].totalTokens, 120)
 
     world.time.set('2026-11-09T10:00:00.000Z')
     const second = await world.service.tick()
@@ -1639,7 +1642,9 @@ test('duty rounds append token usage to the report and track daily totals', asyn
     assert.equal(state.tokenUsage.inputTokens, 200)
     assert.equal(state.tokenUsage.outputTokens, 40)
     assert.equal(state.tokenUsage.totalTokens, 240)
-    assert.match(world.stateStore.readReport({ day }), /今日累计（2 轮）：输入 200 \/ 输出 40 \/ 合计 240/)
+    assert.equal(state.tokenUsage.history.length, 2)
+    assert.equal(state.tokenUsage.history[1].totalTokens, 120)
+    assert.equal(/Token 消耗/.test(world.stateStore.readReport({ day })), false)
   })
 })
 
@@ -1673,12 +1678,18 @@ test('memory reflection provider tokens are merged into duty round usage/state/r
 
     const day = world.time.day()
     const report = world.stateStore.readReport({ day })
-    assert.match(report, /本轮：输入 130 \/ 输出 25 \/ 合计 155/)
-    assert.match(report, /其中记忆反思提取：输入 30 \/ 输出 5 \/ 合计 35/)
+    assert.equal(/Token 消耗/.test(report), false)
     const state = world.stateStore.readState()
     assert.equal(state.tokenUsage.inputTokens, 130)
     assert.equal(state.tokenUsage.outputTokens, 25)
     assert.equal(state.tokenUsage.totalTokens, 155)
+    assert.equal(state.tokenUsage.memoryInputTokens, 30)
+    assert.equal(state.tokenUsage.memoryOutputTokens, 5)
+    assert.equal(state.tokenUsage.memoryTotalTokens, 35)
+    assert.equal(state.tokenUsage.history[0].totalTokens, 155)
+    assert.equal(state.tokenUsage.history[0].memoryTotalTokens, 35)
+    assert.equal(state.tokenUsage.history[0].memoryInputTokens, 30)
+    assert.equal(state.tokenUsage.last.memoryTotalTokens, 35)
     const completedTask = world.taskList().find((t) => t.trigger === 'auto')
     assert.equal(completedTask.result.usage.inputTokens, 130)
     assert.equal(completedTask.result.usage.outputTokens, 25)
@@ -1706,10 +1717,12 @@ test('duty rounds accumulate prompt cache hit/miss tokens in state and report', 
     await world.service.waitForIdle()
     const day = world.time.day()
     const report = world.stateStore.readReport({ day })
-    assert.match(report, /本轮：输入 100（缓存命中 64 \/ 未命中 36） \/ 输出 20 \/ 合计 120/)
+    assert.equal(/Token 消耗/.test(report), false)
     const state = world.stateStore.readState()
     assert.equal(state.tokenUsage.cacheHitTokens, 64)
     assert.equal(state.tokenUsage.cacheMissTokens, 36)
+    assert.equal(state.tokenUsage.history[0].cacheHitTokens, 64)
+    assert.equal(state.tokenUsage.history[0].cacheMissTokens, 36)
   })
 })
 

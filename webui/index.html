@@ -51,6 +51,18 @@
             <div id="selfcheck-list" class="check-list"></div>
           </div>
         </div>
+        <div class="card token-card">
+          <div class="card-head">
+            <h2>Token 消耗</h2>
+          </div>
+          <div id="token-summary" class="cards token-cards"></div>
+          <div class="table-wrap">
+            <table class="table token-table">
+              <thead><tr><th>时间</th><th>触发</th><th>任务</th><th>输入（缓存命中 / 未命中）</th><th>输出</th><th>合计</th><th>其中记忆反思</th></tr></thead>
+              <tbody id="token-history"></tbody>
+            </table>
+          </div>
+        </div>
         <details class="card raw-card">
           <summary>原始状态数据</summary>
           <pre id="overview-raw" class="result-box"></pre>
@@ -83,7 +95,7 @@
           </div>
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>状态</th><th>类型</th><th>触发</th><th>创建时间</th><th>更新时间</th><th>摘要 / 错误</th><th></th></tr></thead>
+              <thead><tr><th>状态</th><th>类型</th><th>触发</th><th>Token</th><th>创建时间</th><th>更新时间</th><th>摘要 / 错误</th><th></th></tr></thead>
               <tbody id="tasks-body"></tbody>
             </table>
           </div>

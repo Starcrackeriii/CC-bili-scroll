@@ -31,7 +31,7 @@ function makeTools(calls) {
     .map((name) => ({ name, handler: handler(name) }))
 }
 
-async function startUi(t, { token = TOKEN, taskStore, tools, memoryStore, username, password, sessionTtlMs } = {}) {
+async function startUi(t, { token = TOKEN, taskStore, tools, memoryStore, stateStore, username, password, sessionTtlMs } = {}) {
   const appHome = mkdtempSync(path.join(tmpdir(), 'webui-test-'))
   t.after(() => rmSync(appHome, { recursive: true, force: true }))
   const outDir = path.join(appHome, 'memory', 'evidence', 'out')
@@ -48,6 +48,7 @@ async function startUi(t, { token = TOKEN, taskStore, tools, memoryStore, userna
     ...(sessionTtlMs !== undefined ? { sessionTtlMs } : {}),
     appHome,
     ...(memoryStore !== undefined ? { memoryStore } : {}),
+    ...(stateStore !== undefined ? { stateStore } : {}),
     taskStore: taskStore || {
       list: ({ limit }) => [{ task_id: 't1', state: 'completed', kind: 'duty_round', trigger: 'manual', created_at: 'c1', updated_at: 'u1', result: { summary: 'done' }, error: null }].slice(0, limit),
     },
@@ -359,4 +360,36 @@ test('webui serves cached report cover assets with auth and rejects bad names', 
   assert.deepEqual([...new Uint8Array(await frame.arrayBuffer())], [0xff, 0xd8, 0xff, 0xe1])
   const badFrame = await fetch(`${base}/api/report-asset?name=${encodeURIComponent('frames/BV1aaaaaaaaa/../x.jpg')}`, { headers: auth })
   assert.equal(badFrame.status, 404)
+})
+
+test('webui exposes structured token stats from state tokenUsage', async (t) => {
+  const tokenUsage = {
+    day: '2026-12-31',
+    rounds: 2,
+    inputTokens: 300,
+    outputTokens: 60,
+    totalTokens: 360,
+    cacheHitTokens: 200,
+    cacheMissTokens: 100,
+    memoryInputTokens: 30,
+    memoryOutputTokens: 5,
+    memoryTotalTokens: 35,
+    history: [
+      { taskId: 't1', trigger: 'auto', at: '2026-12-31T01:00:00Z', inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+      { taskId: 't2', trigger: 'manual', at: '2026-12-31T02:00:00Z', inputTokens: 200, outputTokens: 40, totalTokens: 240, cacheHitTokens: 200, cacheMissTokens: 0, memoryInputTokens: 30, memoryOutputTokens: 5, memoryTotalTokens: 35 },
+    ],
+  }
+  const { base } = await startUi(t, { stateStore: { readState: () => ({ tokenUsage }) } })
+  const res = await fetch(`${base}/api/token-stats?limit=10`, { headers: auth })
+  assert.equal(res.status, 200)
+  const data = await res.json()
+  assert.equal(data.ok, true)
+  assert.equal(data.today.rounds, 2)
+  assert.equal(data.today.totalTokens, 360)
+  assert.equal(data.today.memoryTotalTokens, 35)
+  assert.equal(data.history.length, 2)
+  assert.equal(data.history[0].taskId, 't2')
+  assert.equal(data.history[0].trigger, 'manual')
+  assert.equal(data.history[0].memoryTotalTokens, 35)
+  assert.equal(data.history[1].taskId, 't1')
 })

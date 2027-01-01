@@ -257,3 +257,5 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 .filter-group-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .memory-legend { margin: 0 0 12px; line-height: 1.6; }
 @media (max-width: 760px) { .filter-group { align-items: flex-start; flex-direction: column; gap: 4px; } }
+.token-cards { margin-bottom: 10px; }
+.token-table td { font-variant-numeric: tabular-nums; }
