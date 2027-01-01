@@ -101,6 +101,7 @@ test('reply：autoComment 与 mentionName 缺一不可，调用时实时读配�
 })
 
 test('reply：@ 通知带上 at_name_to_mid（B站需要它才会真正提醒被 @ 的人）', async (t) => {
+  const A = bv('a')
   const f = makeFixture(t, { cfg: openCommentConfig({ dmOwnerUid: 87580026 }) })
   const res = await f.actions.reply({ bvid: A, text: '@主人 这个 0/2000 的进度条是跑出来的吗', rpid: 0 })
   assert.equal(res.ok, true)
