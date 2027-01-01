@@ -8,6 +8,7 @@ import { createConversationStore, ownerSessionKey } from '../lib/conversation-st
 import { createDutyAgent } from '../lib/duty-agent.mjs'
 import { buildDmMessages } from '../lib/duty-prompt.mjs'
 import { createStateStore } from '../lib/state-store.mjs'
+import { createMemoryStore } from '../lib/memory-store.mjs'
 import { createTaskStore } from '../lib/task-store.mjs'
 
 const OWNER_UID = 700
@@ -31,7 +32,7 @@ function dmCfg(overrides = {}) {
 
 function makeFixture({
   cfg = dmCfg(), run, injectConversationStore = true, asrInstalled = false,
-  stubSends = false, stubReply = 'stub reply',
+  stubSends = false, stubReply = 'stub reply', withMemoryStore = false,
 } = {}) {
   const appHome = mkdtempSync(join(tmpdir(), 'duty-dm-test-'))
   let id = 1
@@ -41,6 +42,7 @@ function makeFixture({
     idFactory: () => `00000000-0000-4000-8000-${String(id++).padStart(12, '0')}`,
   })
   const stateStore = createStateStore({ appHome })
+  const memoryStore = withMemoryStore ? createMemoryStore({ appHome, clock }) : null
   const conversationStore = createConversationStore({ appHome, clock })
   const configState = { cfg: { ...cfg }, asrInstalled }
   const configStore = { get: () => ({ ...configState.cfg, asrInstalled: configState.asrInstalled }) }
@@ -78,9 +80,10 @@ function makeFixture({
     conversationStore: injectConversationStore ? conversationStore : undefined,
     clock,
     homeDir: '/home/user',
+    ...(memoryStore ? { memoryStore } : {}),
   })
   return {
-    appHome, duty, taskStore, stateStore, conversationStore, configStore, configState,
+    appHome, duty, taskStore, stateStore, memoryStore, conversationStore, configStore, configState,
     calls, biliCalls, agentCore, bilibiliCore, clock,
     cleanup: () => rmSync(appHome, { recursive: true, force: true }),
   }
@@ -769,4 +772,48 @@ test('DM tool registry includes bili_follow_up with owner-gated execute', async 
     f.configState.cfg = { ...f.configState.cfg, dmMode: 'off' }
     await assert.rejects(() => tool.execute(clean), /disabled/)
   } finally { f.cleanup() }
+})
+
+test('DM memory_remember writes owner user memory with contradiction archive and owner/memoryEnabled gates', async () => {
+  const cfg = dmCfg({ memoryEnabled: true })
+  const f = makeFixture({ cfg, withMemoryStore: true })
+  try {
+    const tools = f.duty.dmToolsForRun(OWNER_UID, cfg)
+    const remember = tools.find((tool) => tool.name === 'memory_remember')
+    assert.ok(remember)
+    assert.ok(tools.find((tool) => tool.name === 'memory_search'))
+    const ok = await remember.execute({ content: '主人喜欢硬核技术评测', tags: ['偏好', '内容'], importance: 7.5 })
+    assert.equal(ok.ok, true)
+    assert.equal(ok.duplicate, false)
+    assert.ok(ok.id)
+    const profile = f.memoryStore.profile()
+    assert.equal(profile.items.some((item) => item.type === 'user' && /硬核技术评测/.test(item.content)), true)
+    const saved = f.memoryStore.get(ok.id).item
+    assert.equal(saved.source.kind, 'owner_dm')
+    assert.equal(saved.source.trust, 'user_explicit')
+    assert.equal(saved.sensitivity, 'owner_private')
+
+    const replaced = await remember.execute({ content: '主人不喜欢硬核技术评测，更爱看科普', tags: ['偏好'] })
+    assert.equal(replaced.ok, true)
+    assert.equal(replaced.archived.includes(ok.id), true)
+    assert.equal(f.memoryStore.get(ok.id).item.status, 'archived')
+    assert.match(readFileSync(join(f.appHome, 'memory', 'user', 'USER.md'), 'utf8'), /更爱看科普/)
+
+    await assert.rejects(() => remember.execute({ content: 'SESSDATA=abcdef1234567890' }), /凭证|密钥/)
+    assert.throws(() => remember.validate({ content: '   ' }))
+    assert.throws(() => remember.validate({ content: 'ok', importance: 99 }))
+
+    f.configState.cfg = { ...cfg, memoryEnabled: false }
+    await assert.rejects(() => remember.execute({ content: '主人喜欢看电影' }), /disabled/)
+    f.configState.cfg = { ...cfg, dmMode: 'off' }
+    await assert.rejects(() => remember.execute({ content: '主人喜欢看电影' }), /disabled/)
+    assert.deepEqual(f.duty.dmToolsForRun(OTHER_UID, cfg), [])
+  } finally { f.cleanup() }
+})
+
+test('DM prompt documents memory_remember rules', () => {
+  const messages = buildDmMessages({ text: '以后评论短一点', ownerUid: OWNER_UID, personaText: '', memoryText: '' })
+  const system = messages[0].content
+  assert.match(system, /memory_remember/)
+  assert.match(system, /不要从闲聊/)
 })
