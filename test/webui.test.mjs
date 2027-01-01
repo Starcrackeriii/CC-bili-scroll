@@ -65,6 +65,10 @@ const auth = { Authorization: `Bearer ${TOKEN}` }
 test('webui serves static shell without auth and protects API with bearer token', async (t) => {
   const { base } = await startUi(t)
 
+  const root = await fetch(`${base}/`, { redirect: 'manual' })
+  assert.equal(root.status, 302)
+  assert.equal(root.headers.get('location'), '/ui')
+
   const page = await fetch(`${base}/ui`)
   assert.equal(page.status, 200)
   assert.match(page.headers.get('content-type'), /text\/html/)
