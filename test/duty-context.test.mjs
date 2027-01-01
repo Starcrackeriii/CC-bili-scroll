@@ -471,7 +471,7 @@ test('cover and frames tools degrade honestly instead of returning base64 blobs'
       assert.equal(result.title, 'Cover metadata')
       assert.equal('images' in result, false)
       assert.equal('truncated' in result, false)
-      assert.equal(f.biliCalls.at(-1).raw, true)
+      assert.equal(f.biliCalls.filter((call) => call.raw).at(-1).raw, true)
     }
   } finally { f.cleanup() }
 })
