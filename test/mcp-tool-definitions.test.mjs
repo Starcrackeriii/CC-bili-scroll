@@ -229,7 +229,7 @@ function makeFixture(t, { config = {}, overrides = {}, coreResults = {}, coreRaw
 
   const memoryStore = createMemoryStore({ appHome, memoryDir: typeof overrides?.memoryDir === 'string' ? overrides.memoryDir : undefined })
   const memorySeed = memoryStore.remember({ type: 'semantic', content: 'seed memory for tool tests', tags: ['test'] })
-  const candidateSeed = memoryStore.remember({ type: 'procedural', content: 'seed candidate skill', tags: ['test'] })
+  const candidateSeed = memoryStore.remember({ type: 'procedural', content: 'seed candidate skill', tags: ['test'], candidate: true })
   const snapshotSeed = memoryStore.createSnapshot()
 
   const defs = createToolDefinitions(services)

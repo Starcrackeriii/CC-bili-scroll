@@ -16,7 +16,7 @@ function tempHome(t) {
 let tick = Date.parse('2026-12-31T12:00:00.000Z')
 const clock = () => { tick += 1000; return tick }
 
-test('consolidate: daily summary, cursor, cooldown, and reflection candidate', (t) => {
+test('consolidate: daily summary, cursor, cooldown, and auto-applied reflection memory', (t) => {
   const home = tempHome(t)
   const store = createMemoryStore({ appHome: home, clock })
   const cons = createMemoryConsolidator({ memoryStore: store, appHome: home, clock, minIntervalMs: 60000 })
@@ -31,7 +31,7 @@ test('consolidate: daily summary, cursor, cooldown, and reflection candidate', (
   assert.equal(dry.pending, 3)
   assert.equal(dry.days, 1)
   assert.equal(dry.reflection.failures, 2)
-  // dryRun 不落盘：仍是 3 条情景事件、没有候选
+  // dryRun 不落盘：仍是 3 条情景事件、没有自动反思记忆
   assert.equal(store.listAll({ types: ['episodic'] }).length, 3)
   assert.equal(store.listCandidates({}).count, 0)
 
@@ -47,12 +47,13 @@ test('consolidate: daily summary, cursor, cooldown, and reflection candidate', (
   assert.ok(summary.tags.includes('daily_summary'))
   assert.deepEqual(summary.tags.includes('consolidation'), true)
 
-  const cands = store.listCandidates({})
-  assert.equal(cands.count, 1)
-  assert.equal(cands.items[0].type, 'semantic')
-  assert.equal(cands.items[0].status, 'candidate')
-  assert.match(cands.items[0].content, /2 次值班轮失败\/取消/)
-  assert.ok(cands.items[0].source.refs.includes('task:t2'))
+  assert.equal(store.listCandidates({}).count, 0)
+  const reflected = store.listAll({ types: ['semantic'], includeCandidates: false, includeInactive: false })
+    .filter((x) => Array.isArray(x.tags) && x.tags.includes('reflection'))
+  assert.equal(reflected.length, 1)
+  assert.equal(reflected[0].status, 'active')
+  assert.match(reflected[0].content, /2 次值班轮失败\/取消/)
+  assert.ok(reflected[0].source.refs.includes('task:t2'))
 
   // 第二次运行：没有新事件
   const again = cons.consolidate({ force: true })

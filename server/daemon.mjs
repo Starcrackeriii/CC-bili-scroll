@@ -1082,6 +1082,15 @@ export async function startDaemon(options = {}) {
     const clock = typeof opts.clock === 'function' ? opts.clock : (opts.clock ?? Date.now)
     const stateStore = opts.stateStore ?? createStateStore({ appHome: home, memoryDir, clock })
     const memoryStore = opts.memoryStore ?? createMemoryStore({ appHome: home, memoryDir })
+    // 自动记忆更新：启动时把历史遗留的候选记忆自动提升为 active，并归档矛盾旧记忆。
+    if (typeof memoryStore.promoteCandidates === 'function') {
+      try {
+        const promoted = memoryStore.promoteCandidates({ reason: 'startup_auto_promote' })
+        if (promoted.promoted > 0 || promoted.archived.length > 0) {
+          safeLogger.info(`memory auto-promoted ${promoted.promoted} pending candidate(s), archived ${promoted.archived.length} conflicting item(s)`)
+        }
+      } catch { /* 自动提升失败不影响启动 */ }
+    }
     const memoryConsolidator = opts.memoryConsolidator ?? createMemoryConsolidator({ memoryStore, appHome: home, memoryDir, clock })
     const taskStore = opts.taskStore ?? createTaskStore({ appHome: home, memoryDir, clock })
     const conversationStore = opts.conversationStore ?? createConversationStore({ appHome: home, memoryDir, clock })

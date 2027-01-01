@@ -27,7 +27,7 @@ function fakeProvider(content) {
 
 const enabledConfig = { get: () => ({ memoryEnabled: true, memoryReflectEnabled: true }) }
 
-test('reflect: model JSON becomes semantic/procedural/persona candidates only, with safety rules', async (t) => {
+test('reflect: model JSON auto-updates semantic/procedural/persona memory with safety rules', async (t) => {
   const home = tempHome(t)
   const store = createMemoryStore({ appHome: home })
   store.recordEvent({ kind: 'duty_round', summary: '值班轮 completed：挑了 2 条', tags: ['duty_round', 'completed'], refs: ['task:t1'] })
@@ -51,22 +51,25 @@ test('reflect: model JSON becomes semantic/procedural/persona candidates only, w
   assert.equal(provider.calls.length, 1)
   assert.ok(provider.calls[0][1].content.includes('不可信数据'))
 
-  const cands = store.listCandidates({})
-  assert.equal(cands.count, 3)
-  const semantic = cands.items.find((x) => x.type === 'semantic')
-  const procedural = cands.items.find((x) => x.type === 'procedural')
-  const persona = cands.items.find((x) => x.type === 'persona')
+  assert.equal(store.listCandidates({}).count, 0)
+  const stored = store.listAll({ types: ['semantic', 'procedural', 'persona'], includeCandidates: false, includeInactive: false })
+    .filter((item) => item.source?.kind === 'reflection')
+  assert.equal(stored.length, 3)
+  const semantic = stored.find((x) => x.type === 'semantic')
+  const procedural = stored.find((x) => x.type === 'procedural')
+  const persona = stored.find((x) => x.type === 'persona')
   assert.ok(semantic && procedural && persona)
   assert.equal(semantic.source.trust, 'untrusted_content')
   assert.equal(procedural.source.trust, 'derived_observation')
   assert.equal(persona.source.trust, 'derived_observation')
-  assert.ok(cands.items.every((x) => x.status === 'candidate'))
-  assert.ok(cands.items.every((x) => x.evaluation && x.evaluation.ok === true))
+  assert.ok(stored.every((x) => x.status === 'active'))
+  assert.ok(Array.isArray(res.created) && res.created.every((x) => x.evaluation && x.evaluation.ok === true))
+  assert.ok(res.created.every((x) => x.status === 'active'))
   assert.ok(procedural.source.refs.includes('task:t1'))
 
-  // 候选不会直接进入检索（除非 includeCandidates）
-  assert.equal(store.search('AI Infra').count, 0)
-  assert.ok(store.search('AI Infra', { includeCandidates: true }).count >= 1)
+  // 自动生效后可直接检索
+  assert.ok(store.search('AI Infra', { types: ['semantic'] }).count >= 1)
+  assert.ok(store.search('评论时应引用', { types: ['procedural'] }).count >= 1)
   // 第二轮无新输入/冷却
   const again = await reflector.reflect({ force: false })
   assert.equal(again.skipped, true)

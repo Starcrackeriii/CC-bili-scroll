@@ -62,7 +62,7 @@ test('remember: rejects credential-like content and secret_never_store', (t) => 
   )
 })
 
-test('remember: untrusted content can only create semantic candidates, never user/procedural/persona', (t) => {
+test('remember: untrusted content can only create semantic memory (auto-active), never user/procedural/persona', (t) => {
   const home = tempHome(t)
   const store = createMemoryStore({ appHome: home, clock: CLOCK })
   assert.throws(
@@ -76,32 +76,90 @@ test('remember: untrusted content can only create semantic candidates, never use
   const ok = store.remember({
     type: 'semantic', content: '视频里说某模型有 1T 参数', source: { trust: 'untrusted_content', kind: 'video_subtitle', refs: ['bvid:BV1aaaaaaaaa'] },
   })
-  assert.equal(ok.item.status, 'candidate')
-  const cands = store.listCandidates({})
-  assert.equal(cands.count, 1)
-  assert.equal(cands.items[0].id, ok.item.id)
+  assert.equal(ok.item.status, 'active')
+  assert.equal(ok.autoApproved, true)
+  assert.equal(ok.item.source.trust, 'untrusted_content')
+  assert.equal(store.listCandidates({}).count, 0)
+  assert.equal(store.search('1T 参数', { types: ['semantic'] }).count, 1)
 })
 
-test('procedural/persona default to candidates; review approve makes them active and searchable', (t) => {
+test('procedural/persona auto-approve by default; explicit candidate can still be staged and reviewed', (t) => {
   const home = tempHome(t)
   const store = createMemoryStore({ appHome: home, clock: CLOCK })
-  const no = store.remember({ type: 'procedural', content: '评论必须带一个视频里的具体细节', tags: ['评论'] })
-  assert.equal(no.item.status, 'candidate')
-  assert.equal(store.search('具体细节', { types: ['procedural'] }).count, 0)
+  const auto = store.remember({ type: 'procedural', content: '评论必须带一个视频里的具体细节', tags: ['评论'] })
+  assert.equal(auto.item.status, 'active')
+  assert.equal(auto.autoApproved, true)
+  assert.equal(store.search('具体细节', { types: ['procedural'] }).count, 1)
+  assert.match(readFileSync(join(home, 'memory', 'INDEX.md'), 'utf8'), /评论必须带一个视频里的具体细节/)
 
-  const reviewed = store.reviewCandidate(no.item.id, 'approve', { note: 'ok' })
+  const staged = store.remember({ type: 'persona', content: '人格提案：更沉稳', candidate: true })
+  assert.equal(staged.item.status, 'candidate')
+  assert.equal(store.search('更沉稳', { types: ['persona'] }).count, 0)
+  const reviewed = store.reviewCandidate(staged.item.id, 'approve', { note: 'ok' })
   assert.equal(reviewed.ok, true)
   assert.equal(reviewed.item.status, 'active')
   assert.equal(store.listCandidates({}).count, 0)
-  const found = store.search('具体细节', { types: ['procedural'] })
-  assert.equal(found.count, 1)
-  assert.equal(found.items[0].id, no.item.id)
-  assert.match(readFileSync(join(home, 'memory', 'INDEX.md'), 'utf8'), /评论必须带一个视频里的具体细节/)
+  assert.equal(store.search('更沉稳', { types: ['persona'] }).count, 1)
 
-  const rej = store.remember({ type: 'persona', content: '人格提案：更活泼' })
+  const rej = store.remember({ type: 'persona', content: '人格提案：更活泼', candidate: true })
   assert.equal(rej.item.status, 'candidate')
   assert.equal(store.reviewCandidate(rej.item.id, 'reject').ok, true)
   assert.equal(store.search('更活泼', { types: ['persona'] }).count, 0)
+})
+
+test('contradictory memories are auto-archived instead of coexisting (semantic + user)', (t) => {
+  const home = tempHome(t)
+  const clockNow = () => new Date('2026-12-31T12:00:00.000Z')
+  const store = createMemoryStore({ appHome: home, clock: clockNow })
+  const old = store.remember({ type: 'semantic', content: '模型 A 上下文 128K', tags: ['模型A'] })
+  const next = store.remember({ type: 'semantic', content: '模型 A 上下文 256K', tags: ['模型A'] })
+  assert.equal(next.item.status, 'active')
+  assert.equal(next.item.supersedes, old.item.id)
+  assert.ok(next.item.version >= 2)
+  assert.deepEqual(next.archived.map((x) => x.id), [old.item.id])
+  const oldNow = store.get(old.item.id).item
+  assert.equal(oldNow.status, 'archived')
+  assert.equal(oldNow.archived_reason, 'superseded_by_newer_memory')
+  assert.equal(oldNow.superseded_by, next.item.id)
+  assert.ok(oldNow.source.valid_to)
+  assert.equal(store.search('128K').count, 0)
+  assert.equal(store.search('256K').items[0].id, next.item.id)
+  const events = readFileSync(join(home, 'memory', 'log', 'memory_events.jsonl'), 'utf8')
+  assert.match(events, /"event":"auto_archive"/)
+
+  const prefOld = store.remember({ type: 'user', content: '主人喜欢简洁的日报' })
+  const prefNew = store.remember({ type: 'user', content: '主人喜欢详细的日报' })
+  assert.equal(store.get(prefOld.item.id).item.status, 'archived')
+  assert.equal(store.get(prefNew.item.id).item.status, 'active')
+  const userMd = readFileSync(join(home, 'memory', 'user', 'USER.md'), 'utf8')
+  assert.match(userMd, /详细的日报/)
+  assert.doesNotMatch(userMd, /简洁的日报/)
+})
+
+test('unrelated memories sharing a tag are not treated as contradictions', (t) => {
+  const home = tempHome(t)
+  const store = createMemoryStore({ appHome: home, clock: CLOCK })
+  const a = store.remember({ type: 'semantic', content: 'DeepInfer 把昇腾 950 算力利用率拉到 98.5%', tags: ['AI'] })
+  const b = store.remember({ type: 'semantic', content: 'GLM-5.4 是推理模型', tags: ['AI'] })
+  assert.equal(store.get(a.item.id).item.status, 'active')
+  assert.equal(store.get(b.item.id).item.status, 'active')
+  assert.equal(store.search('昇腾').items.some((x) => x.id === a.item.id), true)
+  assert.equal(store.search('GLM-5.4').items.some((x) => x.id === b.item.id), true)
+})
+
+test('promoteCandidates auto-promotes legacy candidates and archives conflicting active items', (t) => {
+  const home = tempHome(t)
+  const store = createMemoryStore({ appHome: home, clock: CLOCK })
+  const old = store.remember({ type: 'semantic', content: '模型 B 上下文 64K' })
+  const staged = store.remember({ type: 'semantic', content: '模型 B 上下文 128K', source: { trust: 'untrusted_content', kind: 'video_subtitle' }, candidate: true })
+  assert.equal(staged.item.status, 'candidate')
+  assert.equal(store.listCandidates({}).count, 1)
+  const res = store.promoteCandidates({ reason: 'test' })
+  assert.equal(res.promoted, 1)
+  assert.equal(res.archived.length, 1)
+  assert.equal(store.listCandidates({}).count, 0)
+  assert.equal(store.get(staged.item.id).item.status, 'active')
+  assert.equal(store.get(old.item.id).item.status, 'archived')
 })
 
 test('search: CJK/english keywords, filters, recall ledger, get/feedback/forget lifecycle', (t) => {
