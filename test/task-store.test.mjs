@@ -173,7 +173,7 @@ test('create 写入 tasks/<id>.json，返回 queued 记录；get 读回同一记
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), task)
   assert.deepEqual(store.get(task.task_id), task)
   assert.equal(store.get('00000000-0000-4000-8000-000000000999'), null)
-  assert.equal(Object.keys(store).sort().join(','), 'create,get,list,transition')
+  assert.equal(Object.keys(store).sort().join(','), 'create,get,list,transition,updateUsage')
 
   if (process.platform !== 'win32') {
     assert.equal(statSync(file).mode & 0o777, 0o600)
@@ -896,4 +896,17 @@ test('clock 可注入 Date 函数、时间戳数字与 ISO 字符串，非法时
 
   const badStore = createTaskStore({ appHome: home, clock: () => 'not-a-date', idFactory })
   assert.throws(() => badStore.create(baseCreate), /clock/)
+})
+
+test('updateUsage 可更新终态任务的 result.usage（补入记忆反思 token）且不改变状态与摘要', (t) => {
+  const { home, clock } = setup(t)
+  const store = createTaskStore({ appHome: home, clock, idFactory: makeIds() })
+  const task = store.create(baseCreate)
+  store.transition(task.task_id, 'running')
+  store.transition(task.task_id, 'completed', { summary: 'done', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } })
+  const updated = store.updateUsage(task.task_id, { inputTokens: 100, outputTokens: 20, totalTokens: 120, cacheHitTokens: 60, cacheMissTokens: 40 })
+  assert.equal(updated.state, 'completed')
+  assert.equal(updated.result.summary, 'done')
+  assert.deepEqual(updated.result.usage, { inputTokens: 100, outputTokens: 20, totalTokens: 120, cacheHitTokens: 60, cacheMissTokens: 40 })
+  assert.equal(store.get(task.task_id).result.usage.totalTokens, 120)
 })
