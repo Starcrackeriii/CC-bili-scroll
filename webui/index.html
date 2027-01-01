@@ -57,15 +57,29 @@
       </section>
 
       <section id="tab-reports" class="panel">
-        <div class="split">
+        <div class="report-layout">
           <aside class="card report-list-card">
-            <h2>日报列表</h2>
+            <div class="card-head">
+              <h2>日报列表</h2>
+            </div>
             <div id="report-list" class="list"></div>
           </aside>
-          <article class="card report-view">
-            <div id="report-title" class="report-title muted">选择一份日报</div>
-            <div id="report-content" class="markdown-body"></div>
-          </article>
+          <div class="report-main">
+            <div class="card report-viewer">
+              <div class="report-stage">
+                <div id="report-stage-media" class="stage-media"></div>
+                <div id="report-stage-info" class="stage-info"></div>
+              </div>
+              <aside class="report-media-side">
+                <h3>封面与画面时间轴</h3>
+                <div id="report-media-list" class="media-list"></div>
+              </aside>
+            </div>
+            <article class="card report-view">
+              <div id="report-title" class="report-title muted">选择一份日报</div>
+              <div id="report-content" class="markdown-body"></div>
+            </article>
+          </div>
         </div>
       </section>
 
