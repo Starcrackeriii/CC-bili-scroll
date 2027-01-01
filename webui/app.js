@@ -46,6 +46,9 @@
       const name = file.slice('covers/'.length)
       return `<img class="report-cover" src="/api/report-asset?name=${encodeURIComponent(name)}" alt="${alt || '封面'}" loading="lazy">`
     })
+    s = s.replace(/!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)/g, (m, alt, file) => {
+      return `<figure class="inline-frame"><img src="/api/report-asset?name=${encodeURIComponent(file)}" alt="${alt || '画面'}" loading="lazy"><figcaption>${alt || ''}</figcaption></figure>`
+    })
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
@@ -67,7 +70,9 @@
       if (para.length) { out.push(`<p>${inlineMd(para.join(' '))}</p>`); para = [] }
     }
     const closeList = () => { if (inList) { out.push('</ul>'); inList = false } }
-    for (const line of lines) {
+    const frameLineRe = /^!\[([^\]]*)\]\((frames\/BV[0-9A-Za-z]{10}\/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)$/
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx]
       if (/^```/.test(line.trim())) {
         flushPara(); closeList()
         if (inCode) { out.push('</code></pre>'); inCode = false } else { out.push('<pre><code>'); inCode = true }
@@ -76,6 +81,22 @@
       if (inCode) { out.push(escapeHtml(line) + '\n'); continue }
       const trimmed = line.trim()
       if (!trimmed) { flushPara(); closeList(); continue }
+      if (frameLineRe.test(trimmed)) {
+        flushPara(); closeList()
+        const frames = []
+        while (idx < lines.length) {
+          const f = frameLineRe.exec(lines[idx].trim())
+          if (!f) break
+          frames.push(f)
+          idx++
+        }
+        idx--
+        out.push(`<div class="frame-timeline">${frames.map(([, alt, file]) => {
+          const label = escapeHtml(alt || '画面')
+          return `<figure class="timeline-frame"><img src="/api/report-asset?name=${encodeURIComponent(file)}" alt="${label}" loading="lazy"><figcaption>${label}</figcaption></figure>`
+        }).join('')}</div>`)
+        continue
+      }
       const h = /^(#{1,6})\s+(.*)$/.exec(trimmed)
       if (h) {
         flushPara(); closeList()

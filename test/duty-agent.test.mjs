@@ -251,3 +251,38 @@ test('runDuty auto-queues a cover image DM for each newly picked video', async (
     assert.deepEqual(imageCall.args, { receiver_uid: 42, bvid: BV })
   } finally { f.cleanup() }
 })
+
+test('bili_frames saves captured frames and report inserts them in timeline order', async () => {
+  const BV = 'BV1aaaaaaaaa'
+  const f = fixture({
+    imageSupport: () => true,
+    rawResults: {
+      bili_cover: { json: { ok: true, bvid: BV }, images: [{ data: Buffer.from('cover').toString('base64'), mimeType: 'image/jpeg' }] },
+      bili_frames: {
+        json: { ok: true, bvid: BV, frames: [{ index: 0, want_sec: 50, got_sec: 48 }, { index: 1, want_sec: 10, got_sec: 12 }] },
+        images: [
+          { data: Buffer.from('late-frame').toString('base64'), mimeType: 'image/jpeg' },
+          { data: Buffer.from('early-frame').toString('base64'), mimeType: 'image/jpeg' },
+        ],
+      },
+    },
+  })
+  try {
+    const tools = f.duty.toolsForRun(config)
+    const frames = tools.find((t) => t.name === 'bili_frames')
+    const framesRes = await frames.execute({ bvid: BV, num: 2 }, { taskId: 't-frames' })
+    assert.equal(framesRes.value.image_attached, true)
+    const manifest = JSON.parse(readFileSync(join(f.appHome, 'memory', 'evidence', 'out', 'frames', BV, 'index.json'), 'utf8'))
+    assert.deepEqual(manifest.frames.map((x) => x.sec), [12, 48])
+    assert.equal(readFileSync(join(f.appHome, 'memory', 'evidence', 'out', 'frames', BV, 'frame_12.0s.jpg'), 'utf8'), 'early-frame')
+    assert.equal(readFileSync(join(f.appHome, 'memory', 'evidence', 'out', 'frames', BV, 'frame_48.0s.jpg'), 'utf8'), 'late-frame')
+
+    const report = tools.find((t) => t.name === 'duty_report_append')
+    await report.execute({ text: `### ${BV}\n**档位**：值得看\n正文\n` }, { taskId: 't-frames' })
+    const content = f.stateStore.readReport({ day: '2026-11-07' })
+    const coverAt = content.indexOf(`![封面](covers/${BV}.jpg)`)
+    const earlyAt = content.indexOf(`![画面 00:12.0](frames/${BV}/frame_12.0s.jpg)`)
+    const lateAt = content.indexOf(`![画面 00:48.0](frames/${BV}/frame_48.0s.jpg)`)
+    assert.ok(coverAt >= 0 && earlyAt > coverAt && lateAt > earlyAt, content)
+  } finally { f.cleanup() }
+})
