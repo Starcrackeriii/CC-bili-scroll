@@ -56,9 +56,9 @@
 | **Docker 部署 + 内网 HTTP MCP** | 提供镜像与 compose 部署，宿主机共享文件夹持久化凭证与数据；显式开启后支持内网 HTTP MCP（令牌鉴权）；源码部署默认只监听回环。**（新增）** |
 | **平台部署与常驻服务文档** | Linux / Windows 源码部署与 Docker 部署；提供 systemd 用户服务、Windows 任务计划程序指南；运行要求 Node.js ≥ 22 + Python 3.10+。**（新增）** |
 | **Token 统计与缓存洞察** | 每轮记录输入 / 输出 / 合计 token，区分缓存命中与未命中；写入日报、私信与状态账本。**（新增）** |
-| **配置、诊断与迁移** | 配置读写 / 校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移；每轮最小权限窄口工具。**（改进）** |
+| **配置与诊断** | 配置读写 / 校验、只读就绪探针、自检、脱敏诊断、Provider 检查；每轮最小权限窄口工具。**（改进）** |
 | **安全与隐私** | daemon 默认只监听回环并使用令牌鉴权（内网 HTTP 需显式开启）；密钥只从环境变量 / `.env` 读取；日志 / 诊断统一脱敏；最小权限 Agent。**（改进）** |
-| **原项目基础能力** | 内置 MIT 的 B站 MCP 客户端与日报 / 判重 / 归档、评论与私信业务规则、峰谷调度、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试。**（继承）** |
+| **原项目基础能力** | 内置 MIT 的 B站 MCP 客户端与日报 / 判重 / 归档、评论与私信业务规则、峰谷调度、评论复核；已融合 upstream v2.5.4 适用于独立版的修复与回归测试。**（继承）** |
 
 <a id="install"></a>
 ## 安装部署
@@ -195,45 +195,6 @@ claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
 - **自动初始化**：首次启动会自动创建 `memory/` 目录骨架，并把值班章程模板铺为 `memory/persona/duty.md`；你对该文档的修改会保留并生效（模板升级不会覆盖你的改动，有新版时另存 `duty.md.new`）。
 - **部署边界**：用户名下数据（`config.json`、`bili_credential.json`、`secrets/`、`memory/`、`tmp/`、`.hf-cache/` 等）放在 app home；运行时脚本与安全规则模板随包/镜像发布，不会写入 app home。
 
-<a id="migrate"></a>
-## 从旧 DSH 插件迁移
-
-旧 DSH 用户的数据位于 `$DSH_HOME/bili-duty`（未设置 `DSH_HOME` 时为 `~/.dsh/bili-duty`）。
-迁移必须显式触发，默认来源优先级为：`--source <目录>` > `$DSH_HOME/bili-duty` > `~/.dsh/bili-duty`。
-
-```bash
-# 1. 只读预览：不创建目录、不写文件，不输出文件内容
-awesome-bilibili-bot migrate --preview
-awesome-bilibili-bot migrate --preview --source "/path/to/old/bili-duty"
-awesome-bilibili-bot migrate --preview --include-logs   # 可选：同时迁移白名单日志
-
-# 2. 先停止旧 DSH 插件或正在运行的 daemon，再确认迁移
-awesome-bilibili-bot migrate --confirm
-awesome-bilibili-bot migrate --confirm --source "/path/to/old/bili-duty"
-```
-
-- **预览输出**包含 `source:`、`target:`、`migrate preview`、`files: N`、每个文件的动作
-  （`copy` / `skip-identical` / `backup-and-copy`）与大小、`conflicts: N` 及 `warnings`。
-- **确认迁移**只处理固定白名单：`config.json`、`bili_credential.json`、`duty.md`、`duty.md.new`、
-  `charter.sha256`、`seen.md`、`comments.md`、`dm-*.json/jsonl`、`state.json`、`verify-state.json`、
-  `local-override.json`，以及固定命名格式的 `out/YYYY-MM-DD.md`、`digest/YYYY-MM.md`、
-  `seen/YYYY-MM.md`、`reports/BV...-YYYY-MM-DD.md`。日志仅在 `--include-logs` 时迁移
-  （`duty.log`、`duty.log.1`、`install.log`、`asr-install.log`）。
-- 冲突目标先备份到 `<target>/.migration-backup/<时间戳>-<随机>/<相对路径>`，再原子复制；
-  内容相同的文件跳过（重复执行幂等）；**永远不会删除或移动源文件**；单文件失败独立记录在 `errors`
-  中并使命令退出码为 1。预览/输出不包含任何凭证内容。
-- **不迁移**：运行时脚本、虚拟环境（`.venv` / `.venv-asr`）、缓存、锁、DSH 会话指针/私信 transcript，
-  以及旧的 `uid-cache.json`（旧版昵称→UID 缓存；独立版不读取）。
-- 迁移后请：按「[手动安装 Python 依赖](#install-python)」重建 Python 环境并设置 `pythonPath`；配置 `providerBaseUrl`/`providerModel`
-  与 `BILI_AGENT_API_KEY`；**配置数字私信收件人 UID**（`dmOwnerUid` 或 `dmUid`）：旧版若只填了
-  `mentionName` 昵称而没有数字 `dmUid`，独立版不会再按昵称解析 UID，未设置时私信投递/自动回复会明确失败
-  （`dm_recipient_unconfigured` / `owner_unconfigured`）。可在登录后用 `bili_whoami` 查看自己的 UID，
-  再通过 `bili_config_update`（`{ "patch": { "dmOwnerUid": 123456 } }`）或 `<appHome>/config.json` 设置。
-  检查 `<appHome>/bili_credential.json` 权限（迁移只复制文件）：Linux `chmod 600`，Windows 用
-  `icacls` 收紧；再启动 daemon 验证 `bili_whoami` / `bili_status`。
-  旧 DSH 的 `dshBin`、`headlessProfile`、`overlayMcp`、`workspace`、`modelProvider`、`modelName`
-  字段可能留在迁移后的 `config.json` 里，但独立版不再使用它们。
-
 <a id="safety"></a>
 ## 安全默认与红线
 
@@ -274,7 +235,7 @@ awesome-bilibili-bot migrate --confirm --source "/path/to/old/bili-duty"
 - **可以远程部署 / 多机访问吗？** 支持：默认仍只监听本机回环；用 Docker 部署并设置 `BILI_DAEMON_ALLOW_REMOTE=1`（镜像默认开启）后，daemon 监听 `0.0.0.0:38473`，内网其他机器上的 Agent 可用 Streamable HTTP + `Authorization: Bearer <本地令牌>` 连接，令牌从宿主机共享文件夹的 `secrets/local-token` 读取。只建议在可信内网使用，公网请加 TLS 反代；stdio 桥接仍只允许回环 endpoint。
 - **我的数据存在哪里？会上传吗？** 全部落在本机 app home（默认项目目录或平台数据目录）：配置、凭证、日报、任务、私信上下文；除了调用你配置的 Provider 和 B站接口，不上传到任何地方；日志与诊断自动脱敏。
 - **为什么 npm registry 上搜不到？** 当前尚未发布到 npm registry；可用 `npm install -g github:Starcrackeriii/awesome-bilibili-bot` 或源码安装。
-- **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent；旧数据可用 `awesome-bilibili-bot migrate` 迁移。
+- **和 dsh-bili-scroll 什么关系？需要 DSH 吗？** 本仓库脱胎于 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll)，但**不再依赖 DSH 生态**：是独立 MCP 服务与 daemon，不再作为 DSH 插件加载，可部署于 Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等通用 Agent。
 - **视频打包下载需要额外装什么？** MCP 的 Python 环境里有 `yt-dlp`、PATH 里有 `ffmpeg`/`ffprobe`；想要本地转写再装 `faster-whisper`（见「[可选：本地转写与视频打包下载依赖](#install-asr)」）。下载视频用的登录 Cookie 来自 `bili_credential.json`（需先完成 B站扫码登录）。
 - **支持 Windows 吗？** 支持；常驻部署可用任务计划程序，见 [docs/service-windows.md](docs/service-windows.md)。当前不提供 Windows Service 安装。
 
