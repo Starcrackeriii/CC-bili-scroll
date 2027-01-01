@@ -18,7 +18,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates tini python3 python3-venv python3-pip ffmpeg \
+      ca-certificates tini util-linux python3 python3-venv python3-pip ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -47,7 +47,8 @@ RUN chmod +x /usr/local/bin/awesome-bilibili-bot-entrypoint \
 
 VOLUME ["/data"]
 EXPOSE 38473
-USER node
+# 入口脚本启动时根据 /data 宿主机挂载目录的属主自动切换为非 root 用户（无需手动 chown/--user）
+# 最终 daemon 进程始终以普通用户运行，不长期以 root 运行。
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "const net=require('net');const s=net.connect(Number(process.env.BILI_DAEMON_PORT||38473),'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"

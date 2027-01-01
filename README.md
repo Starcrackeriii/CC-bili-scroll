@@ -98,7 +98,6 @@ services:
 docker compose up -d --build
 ```
 
-> `./data` 目录属主不是 uid 1000 时，先执行 `chown -R 1000:1000 ./data`，或在 compose 服务里加 `user: "${UID}:${GID}"`。
 
 #### 在内网其他机器上注册 HTTP MCP
 
