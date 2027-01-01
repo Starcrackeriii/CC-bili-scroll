@@ -94,7 +94,7 @@ docker run -d --name awesome-bilibili-bot \
 docker compose up -d --build
 ```
 
-- **登录凭证**：已有 `bili_credential.json` 直接放进 `./data`；没有则启动后通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录，凭证自动写回共享目录。
+- **首次登录（推荐 WebUI）**：启动后打开 `http://<docker 宿主机 IP>:38473/ui`（默认账号 `admin` / 密码 `1234`），进入顶部「扫码登录」→ 点击「获取二维码」→ 用手机 B站 App 扫码并确认，凭证自动写入共享目录。已有 `bili_credential.json` 可直接放进 `./data`；也支持通过 MCP `bili_login_start` / `bili_login_poll` 扫码登录。图形步骤见「[首次登录图文示例](#install-login-demo)」。
 - **人设与记忆**：直接编辑 `./data/memory/persona/duty.md`；`config.json`、`memory/`、令牌 `secrets/local-token`、模型缓存 `.hf-cache/` 都在共享目录中，容器升级不丢。
 - **权限**：容器默认以 uid 1000 运行；宿主机目录属主不同时加 `--user "$(id -u):$(id -g)"`，或执行 `chown -R 1000:1000 ./data`。
 
@@ -140,6 +140,7 @@ claude mcp add --transport http awesome-bilibili-bot \
 
 **环境要求**：Node.js ≥ 22、Python 3.10+（推荐 3.12，可用 `uv` 或 `python3 -m venv`）、Linux / Windows；常驻服务配置见 [service-linux.md](docs/service-linux.md) / [service-windows.md](docs/service-windows.md)。
 
+<a id="install-python"></a>
 **最短路径（5 步）：**
 
 ```bash
@@ -166,9 +167,28 @@ claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
 - **配置与 Provider**：更多配置项见下方「[配置与 app home](#config)」；Provider API key 只从环境变量或项目根 `.env` 读取，不写入 `config.json`；未配置 Provider 时 daemon 仍可启动，只读 MCP 工具可用，自动任务/私信会明确跳过。
 - <a id="install-daemon"></a>**启动与 WebUI**：启动后默认监听 `http://127.0.0.1:38473/mcp`，同时提供 WebUI `http://127.0.0.1:38473/ui`（账号密码登录，默认 `admin` / `1234`，可用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 覆盖）。
 - <a id="install-mcp-client"></a>**注册 MCP 客户端**：通用入口为 `awesome-bilibili-bot mcp-stdio`；Claude Code / Codex / DSH / OpenCode / Pi Agent / WorkBuddy 示例与 Windows 路径说明见 [docs/mcp-clients.md](docs/mcp-clients.md)。
-- <a id="install-login"></a>**B 站登录**：启动 daemon 后通过 WebUI「扫码登录」或 MCP `bili_login_start` / `bili_login_poll` 扫码完成，凭证写入 app home 的 `bili_credential.json`。
-- **可选依赖**：本地转写 / video-pack 需另在 venv 安装 `faster-whisper`、`yt-dlp`、`av>=12,<17` 并安装 `ffmpeg`；未安装时其余功能不受影响。
+- <a id="install-login"></a>**首次登录（推荐 WebUI）**：启动 daemon 后打开 `http://127.0.0.1:38473/ui` 登录管理面板 → 顶部「扫码登录」→ 点击「获取二维码」→ 用手机 B站 App 扫码并确认；登录成功后凭证写入 app home 的 `bili_credential.json`。也支持 MCP `bili_login_start` / `bili_login_poll` 扫码登录。
+- <a id="install-asr"></a>**可选依赖**：本地转写 / video-pack 需另在 venv 安装 `faster-whisper`、`yt-dlp`、`av>=12,<17` 并安装 `ffmpeg`；未安装时其余功能不受影响。
 - **自检**：用 `bili_check` / `bili_selfcheck` 或 WebUI 自检；也可运行 `node selfcheck.mjs` 做独立包预检。
+
+<a id="install-login-demo"></a>
+#### 首次登录图文示例（WebUI，推荐）
+
+首次使用只需要在 WebUI 里完成一次 B站扫码登录（以下截图为当前服务演示，**二维码、登录跳转链接和账号信息均已打马赛克**，没有真实登录）：
+
+1. 打开 WebUI（源码部署 `http://127.0.0.1:38473/ui`，Docker 为 `http://<宿主机IP>:38473/ui`），用管理员账号登录管理面板（默认 `admin` / `1234`）：
+
+   <img src="docs/images/webui-first-login-1.png" alt="WebUI 登录页" width="420">
+
+2. 登录后点击顶部「扫码登录」，再点击「获取二维码」：
+
+   <img src="docs/images/webui-first-login-2.png" alt="扫码登录入口" width="820">
+
+3. 页面会显示二维码和兜底登录链接；用手机 B站 App 扫码，在手机上点击确认（建议选「记住我 / 长期」）。状态会从「等待扫码…」变为「已扫码，请在手机上确认…」→「登录成功，凭证已保存」：
+
+   <img src="docs/images/webui-first-login-3.png" alt="获取二维码（演示，已打马赛克）" width="820">
+
+4. 看到登录成功后，WebUI「扫码登录」页的「当前登录账号」会刷新为已登录 B站账号；之后自动任务、评论、私信都可以直接使用，无需再次扫码（除非凭证过期）。
 
 ## 配置与 app home
 
