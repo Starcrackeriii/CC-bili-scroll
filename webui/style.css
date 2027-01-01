@@ -177,3 +177,5 @@ main { padding: 20px 24px 48px; max-width: 1280px; margin: 0 auto; }
 /* Report markdown images */
 .report-cover { display: block; max-width: min(360px, 100%); height: auto; border-radius: 10px; border: 1px solid var(--border); margin: 8px 0 10px; background: #f8f9fb; }
 .markdown-body img.report-cover { max-height: 260px; object-fit: cover; width: auto; }
+.markdown-body h1 a, .markdown-body h2 a, .markdown-body h3 a, .markdown-body h4 a { color: inherit; text-decoration: none; }
+.markdown-body h1 a:hover, .markdown-body h2 a:hover, .markdown-body h3 a:hover, .markdown-body h4 a:hover { color: var(--primary-dark); text-decoration: underline; }

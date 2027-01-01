@@ -49,6 +49,11 @@
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    // 裸链接自动变成可点击跳转（跳过已生成的 HTML 标签，避免破坏 href）
+    s = s.split(/(<[^>]+>)/g).map((part) => {
+      if (part.startsWith('<')) return part
+      return part.replace(/https?:\/\/[^\s<>"')\u3002\uff0c\uff1b\uff01\uff1f\u3001]+/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
+    }).join('')
     return s
   }
 
@@ -72,7 +77,16 @@
       const trimmed = line.trim()
       if (!trimmed) { flushPara(); closeList(); continue }
       const h = /^(#{1,6})\s+(.*)$/.exec(trimmed)
-      if (h) { flushPara(); closeList(); const level = h[1].length; out.push(`<h${level}>${inlineMd(h[2])}</h${level}>`); continue }
+      if (h) {
+        flushPara(); closeList()
+        const level = h[1].length
+        const bv = /^(BV[0-9A-Za-z]{10})(.*)$/.exec(h[2])
+        const headingHtml = bv
+          ? `<a href="https://www.bilibili.com/video/${bv[1]}" target="_blank" rel="noopener noreferrer">${inlineMd(bv[1])}</a>${inlineMd(bv[2])}`
+          : inlineMd(h[2])
+        out.push(`<h${level}>${headingHtml}</h${level}>`)
+        continue
+      }
       if (/^(-{3,}|\*{3,})$/.test(trimmed)) { flushPara(); closeList(); out.push('<hr>'); continue }
       if (/^>\s?/.test(trimmed)) { flushPara(); closeList(); out.push(`<blockquote>${inlineMd(trimmed.replace(/^>\s?/, ''))}</blockquote>`); continue }
       const li = /^[-*]\s+(.*)$/.exec(trimmed)
