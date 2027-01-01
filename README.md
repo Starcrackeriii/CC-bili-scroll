@@ -186,66 +186,14 @@ claude mcp add --scope user --transport stdio awesome-bilibili-bot -- \
 - <a id="install-asr"></a>**可选依赖**：本地转写 / video-pack 需另在 venv 安装 `faster-whisper`、`yt-dlp`、`av>=12,<17` 并安装 `ffmpeg`；未安装时其余功能不受影响。
 - **自检**：用 `bili_check` / `bili_selfcheck` 或 WebUI 自检；也可运行 `node selfcheck.mjs` 做独立包预检。
 
+<a id="config"></a>
 ## 配置与 app home
 
-配置保存在 `<appHome>/config.json`（原子写入；未知字段与密钥类字段会被丢弃）。常用字段：
-
-- 日常/调度：`keywords`、`excludeWords`、`perDay`（每日最多挑几条，默认 5）、`peakValley`（峰谷自动刷总开关，默认 `false`）、`noon`、`night`、`manualMax`、`manualCooldownMin`、`searchSort`、`searchPages`、`fetchPerRound`、`reportLevel`（`full`/`brief`/`off`）、`runTimeoutMinutes`、`agentMaxTurns`（内置 Agent 循环最大轮数，默认 40，范围 1–200）、`agentMaxToolCalls`（内置 Agent 单轮最多工具调用次数，默认 80，范围 0–2000）
-- 人设：`personaPrompt`（直接文本）、`personaSource`（显式指定的单个文件或目录；目录只读其中的 `AGENTS.md`，截断后注入；不会暴露成模型文件工具）
-- 互动/投递：`autoComment`（默认 `false`）、`mentionName`（默认空）、`commentPerRound`、`commentLength`、`replyToComments`（默认 `false`）、`replyPerRound`、`dmMode`（`off` / `only` / `both`，默认 `only`）、`dmUid`、`dmOwnerUid`、`dmWatch`、`dmWatchMinutes`、`dmReplyPerDay`、`favFolderId`
-- 转写：`transcribe`（默认 `false`）、`asrModel`
-- 记忆系统：`memoryEnabled`（默认 `false`，开启值班/私信记忆注入与情景事件捕获）、`memoryBudgetTokens`（记忆注入预算，默认 1500，范围 200–8000）、`memoryReflectEnabled`（默认 `true`，开启模型反思提取长期记忆；Provider 未配置时自动跳过）
-- 运行时/Provider：`pythonPath`、`providerBaseUrl`、`providerModel`、`providerSupportsImages`（模型支持图片输入时设为 `true`，封面/画面帧会附给值班模型，例如 `deepseek-flash`）、`allowInsecureLocalProvider`
-
-读取/更新配置请用 MCP `bili_config_get` / `bili_config_update`（只接受默认配置里的文档化字段；
-`apiKey`、`token`、`BILI_AGENT_API_KEY` 等密钥字段一律拒绝）。更新时字段必须包在 `patch` 里：
-
-```json
-{ "patch": { "perDay": 6, "providerSupportsImages": true } }
-```
-
-app home（默认位置见「[手动安装 Python 依赖](#install-python)」）里只放用户数据与可编辑文档；运行时脚本（`mcp_server.py` / `asr.py` / `pack.py` / `favops.py`）随包/镜像发布，不会复制到共享目录。首次启动会自动创建记忆目录骨架并把值班章程模板铺为 `memory/persona/duty.md`（之后你的修改会保留并生效）。主要包括：
-
-```text
-<appHome>/
-  config.json                 # 普通设置（不含明文密钥）
-  bili_credential.json        # B 站登录凭证（仅当前用户可读；由扫码登录写入）
-  secrets/local-token         # 本地 MCP bearer 令牌（daemon/桥接内部使用，绝不打印；或用 BILI_LOCAL_TOKEN 环境变量）
-  state/service.lock          # 单实例进程锁（运行期，不属于记忆）
-  tmp/                        # 转写结果、下载打包任务状态（tmp/packs/）
-  memory/                     # 统一记忆根（BILI_MEMORY_DIR，默认 <appHome>/memory）
-    persona/duty.md           # 可编辑的值班章程（升级规则见下）；另含 duty.md.new / charter.sha256
-    evidence/seen.md          # 判重/投递记录
-    evidence/comments.md      # 评论台账
-    evidence/out/YYYY-MM-DD.md    # 日报
-    evidence/digest/YYYY-MM.md    # 月归档
-    evidence/reports/         # 旧版/迁移的每条视频笔记（独立版只读读取，不再新建）
-    conversations/<owner-key>.json # 按主人 UID 哈希隔离的私信上下文记忆（最近 20 条，可清除）
-    ledger/state.json         # 运行态账本（配额/tokenUsage/commentLedger/automation/dm 等）
-    ledger/verify-state.json  # 评论复核账本（按需生成）
-    ledger/dm-deliveries.jsonl # 私信投递账本（旧版/按需）
-    tasks/<task-id>.json      # 持久化任务记录与状态
-    user/items.jsonl            # 主人记忆（+ user/USER.md 可读摘要）
-    semantic/items.jsonl        # 语义知识
-    episodic/YYYY-MM.jsonl      # 情景事件
-    procedural/skills.jsonl     # 技能/程序性记忆（默认自动生效）
-    core/proposals.jsonl        # 人格提案（候选）
-    candidates/YYYY-MM-DD.jsonl # 候选审核区
-    INDEX.md                    # 自动生成的精简索引（≤200 行 / ≤16KB）
-    index/consolidation.json    # 整合游标/统计（可重建）
-    core/snapshots/*.json       # 记忆快照（可回滚）
-    exports/export-*.json       # 导出包（可能含隐私，分享前检查）
-    log/memory_events.jsonl     # 审计日志
-    log/recall_ledger.jsonl     # 召回/反馈账本
-    core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/
-                              # 分层学习记忆目录（见 docs/superpowers/specs 记忆系统设计）
-  .venv/ .venv-asr/ .hf-cache/ # 手动创建的 Python 环境与模型缓存（不由安装器创建）
-```
-
-`BILI_MEMORY_DIR` 环境变量可覆盖统一记忆根（必须在 app home 内；默认 `<appHome>/memory`）。记忆布局固定为 `memory/persona/`（`duty.md`、`duty.md.new`、`charter.sha256`）、`memory/evidence/`（`seen.md`、`comments.md`、`out/`、`digest/`、`reports/`）、`memory/conversations/`（私信上下文）、`memory/ledger/`（运行态账本）、`memory/tasks/`（持久任务），以及 `core/ user/ episodic/ semantic/ procedural/ candidates/ index/ log/ exports/` 分层记忆预留目录；Docker 镜像默认 `/data/memory`，与源码默认结构完全一致。旧布局文件在 daemon 启动时自动迁移。
-
-运行数据、凭证、报告、日志**绝不写进包安装目录**。`duty.md` 的升级规则：你改过的版本会保留，
-新版另存为 `duty.md.new` 由你手动合并；未改过则随升级自动更新（`charter.sha256` 记账）。
+- **配置入口**：日常使用直接登录 WebUI →「配置」页修改；脚本 / 外部 Agent 可用 MCP `bili_config_get` / `bili_config_update` 读写（密钥类字段不允许写入 `config.json`，Provider API key 只从环境变量或项目根 `.env` 读取）。
+- **常用配置**：关注关键词 / 排除词、每日与手动轮数量、峰谷定时、评论与私信开关和收件人 UID、人设（`personaPrompt` / `personaSource`）、本地转写、记忆开关与预算、Provider 地址 / 模型 / 图片能力等。
+- **app home**：源码部署默认为项目目录，Docker 默认为 `/data`，可用 `BILI_DUTY_HOME` 覆盖；记忆根默认 `<appHome>/memory`，可用 `BILI_MEMORY_DIR` 覆盖（必须在 app home 内）。
+- **自动初始化**：首次启动会自动创建 `memory/` 目录骨架，并把值班章程模板铺为 `memory/persona/duty.md`；你对该文档的修改会保留并生效（模板升级不会覆盖你的改动，有新版时另存 `duty.md.new`）。
+- **部署边界**：用户名下数据（`config.json`、`bili_credential.json`、`secrets/`、`memory/`、`tmp/`、`.hf-cache/` 等）放在 app home；运行时脚本与安全规则模板随包/镜像发布，不会写入 app home。
 
 <a id="migrate"></a>
 ## 从旧 DSH 插件迁移
