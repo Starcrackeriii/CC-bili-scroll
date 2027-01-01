@@ -32,33 +32,33 @@
 <a id="features"></a>
 ## 功能总览
 
-下表汇总项目全部功能，并标注相对原项目 [c1overzz/dsh-bili-scroll](https://github.com/c1overzz/dsh-bili-scroll) 的来源：**继承** 为原项目已有能力，**改进** 为在原基础上增强，**新增** 为本 fork 全新功能。
+下表汇总项目功能，并在说明中用 **继承 / 改进 / 新增** 简短标注相对原项目的变化：
 
-| 类型 | 模块 | 功能说明 | 入口 / 相关工具 |
-|---|---|---|---|
-| **继承** | **视频来源与搜索** | 关键词搜索（排序 / 翻页 / 条数可配）、首页推荐流、关注 UP 近期投稿 | `bili_search`、`bili_recommend`、`bili_followings`、`bili_user_videos` |
-| **改进** | **视频筛选与选题** | 播放量硬底线 `minPlay` 默认 **8000**；软广/卖课硬过滤 + 读字幕/评论/弹幕后的二次判断；按「播放量 50 + 时效性 25 + 时长 15（3–30 分钟最佳）+ 互动 10」计算 `screen_score` 综合打分；关注 UP 源执行同一套筛选并优先于关键词搜索；方向硬边界约束日报 / 公开评论 / 私信推送；搜索排序、翻页、每轮细看条数可配 | `minPlay`、`watchFollowings`、`searchSort`、`personaPrompt` |
-| **新增** | **UP 主查询 / 关注** | 按 UID 或自然语言查 UP 主，默认返回综合播放量（log 归一化 65%）与时效（180 天半衰期 35%）的候选视频；支持关注 / 取关 UP（写操作）；同时作为 MCP 工具与内部 Agent 工具注册 | `bili_query_up`、`bili_follow_up` |
-| **新增** | **一键三连** | 给指定 BV 视频点赞 + 投币 1 枚 + 收藏到默认收藏夹；写操作，仅手动显式调用（MCP 工具），不参与自动值班轮 | `bili_triple` |
-| **改进** | **内容阅读（字幕 / 评论 / 弹幕 / 封面 / 画面帧）** | B站字幕原文、热门评论、弹幕、封面、故事板画面帧（单次 1–6 帧，480×270）、多模态图片附件 | `bili_subtitle`、`bili_comments`、`bili_danmaku`、`bili_cover`、`bili_frames` |
-| **改进** | **本地音频转写（ASR）** | faster-whisper 本地转写，非阻塞任务、可轮询、可跨轮 / 重启取回 | `bili_transcribe_start`、`bili_transcribe_result`（`transcribe=true`） |
-| **新增** | **视频打包下载（video-pack）** | 用 MCP 自己 venv 的 yt-dlp + 已登录 Cookie（临时导出 Netscape cookie 文件）把视频下载成标准 `<视频名称>-<BV号>-package/`：原视频、原音轨、每 2 秒画面帧、contact sheet、本地转写、B站字幕、时间线 / 元数据 / README；画面、音频、文本按时间轴对齐，AI 可直接读取理解 | `bili_download_pack_start`、`bili_download_pack_result` |
-| **新增** | **长期记忆系统** | 统一 `memory/` 本地分层记忆（主人 / 知识 / 技能 / 人格 / 情景事件）；记忆默认**自动更新生效**、自动归档同主题矛盾旧记忆；值班轮与私信自动注入相关记忆，支持从主人私信明确偏好学习主人记忆；本地整合、模型反思、规则评测、快照 / 回滚 / 导出 | `memoryEnabled`、`memoryBudgetTokens`、`bili_memory_*` |
-| **改进** | **自动刷与峰谷调度** | 工作日中午 / 夜间谷时 + 周末全天；每日配额；同窗口失败重试（最多 3 次）；评论复核 / ASR 等延迟任务落盘到 `tasks/` 重启可恢复；单实例锁 + 跨进程 run lock；手动轮 | `peakValley`、`noon`、`night`、`perDay`、`manualMax`、`bili_run_start` |
-| **改进** | **日报与归档** | `out/<日期>.md` 日报（full / brief / off）、`seen.md` 判重表、`digest/<月份>.md` 月归档；每个视频统一为**图文时间轴卡片**：自动缓存并插入封面与 6 张画面帧（写入日报前每条视频必须调用 `bili_frames` 看过画面，未调用会被拒绝补看），画面帧按时间轴配字幕概括（仅日报/前端展示，不进记忆、不随私信发送）；WebUI 日报页每个视频独立卡片：左侧大图预览、右侧封面+画面帧列表、下方该视频正文；私信自动为每个视频补发封面图 | `bili_report_get`、`bili_watched_list`、`memory/evidence/out/covers/` |
-| **改进** | **评论与安全闸门** | 默认关闭；每轮 / 每日额度、幂等去重、语感闸门、发出后约 90 秒复核 | `bili_reply`、`bili_verify` |
-| **改进** | **私信与主人聊天** | 仅响应账号主人；每日配额 / 去重；最近 20 条上下文；文字私信 + 封面图片私信（值班轮按日报自动补发每个视频封面；私信回复轮可直接用 `bili_send_image` 发封面）；私信回复轮可调用只读工具（搜索 / 视频信息 / 评论 / 字幕 / 弹幕 / 封面 / 画面帧 / UP 查询 / 关注 / memory_search）；主人明确表达长期偏好或纠正时可调用 `memory_remember` 写入主人记忆（仅主人本人、memoryEnabled=true 时生效，自动归档矛盾旧记忆）；写操作仅固定收件人发送/发图与主人明确要求时关注 / 取关；人设改为显式 `personaPrompt` / `personaSource` | `bili_send_message`、`bili_send_image`、`bili_dm_context_clear` |
-| **继承** | **收藏** | 收藏夹列表、按配置自动收藏当日视频 | `bili_fav_folders`、`bili_fav_today` |
-| **新增** | **内置 Agent Core + OpenAI 兼容 Provider** | 不借用 DSH / Codex / Claude Code 会话或凭据；OpenAI 兼容 chat-completions API；支持声明图片能力；API key 只从环境变量 / 项目根 `.env` 读取，不写入 `config.json`、日志或仓库 | `.env`、`providerBaseUrl`、`providerModel`、`providerSupportsImages` |
-| **新增** | **独立常驻 daemon + MCP 服务** | `awesome-bilibili-bot daemon` 拥有调度器、私信监听、内置 Agent Core、状态 / 任务存储，并在回环地址提供 MCP HTTP 端点；53 个 MCP 工具 + 分组工具路由 `bili_tool_router`（list/describe/call）；stdio 桥接 + HTTP MCP（bearer 令牌鉴权） | `awesome-bilibili-bot mcp-stdio`、`awesome-bilibili-bot daemon`、`bili_tool_router` |
-| **新增** | **WebUI 管理面板** | daemon 同端口提供 `/ui` 页面：账号密码登录（独立登录页 + 会话 Cookie，默认 `admin` / `1234`，可用 `BILI_WEBUI_USERNAME` / `BILI_WEBUI_PASSWORD` 修改）后查看状态 / 自检、手动刷一轮实时状态、任务列表与取消、配置表单编辑、日报按视频左右图文卡片 + 媒体时间轴、只读记忆库（使用者人设 / 人格记忆 / 长期记忆 / 情景事件 / 已归档 / 候选 / 快照 / 搜索，无手动操作按钮）、扫码登录二维码；API 复用 MCP 工具校验 | `http://<host>:38473/ui` |
-| **新增** | **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务：不绑定 DSH 会话 / 模型；Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等任意标准 stdio MCP 客户端通过同一桥接接入；客户端断开不影响后台调度 | 见「[注册 MCP 客户端](#install-mcp-client)」 |
-| **新增** | **Docker 部署 + 内网 HTTP MCP** | Dockerfile / docker-compose / 入口脚本；app home 由宿主机共享文件夹挂载（登录凭证与运行数据共享）；显式 `BILI_DAEMON_ALLOW_REMOTE=1` 后可绑定 `0.0.0.0`，内网其他机器上的通用 Agent 用 Streamable HTTP + bearer 令牌接入；源码 node 部署仍默认只监听回环 | [Docker 部署](#docker)、`BILI_DAEMON_ALLOW_REMOTE` |
-| **新增** | **平台部署与常驻服务文档** | Linux / Windows 源码部署、Docker 部署；systemd 用户服务与 Windows 任务计划程序登录启动 / 失败重启指南；Node.js ≥ 22 + Python 3.10+ | [service-linux.md](docs/service-linux.md)、[service-windows.md](docs/service-windows.md) |
-| **新增** | **Token 统计与缓存洞察** | 每轮记录输入 / 输出 / 合计 token，区分 prompt 缓存命中 / 未命中；写入日报 `## Token 消耗`、私信结果与状态账本 | `bili_status`、日报 |
-| **改进** | **配置、诊断与迁移** | 配置读写 / 校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据支持 `migrate --preview` / `--confirm` 非破坏迁移；每轮最小权限窄口工具 | `bili_config_get/update`、`bili_setup`、`bili_check`、`bili_selfcheck`、`bili_diagnose`、`awesome-bilibili-bot migrate` |
-| **改进** | **安全与隐私** | daemon 只允许回环地址 + bearer 令牌（内网 HTTP 需显式开启）；密钥只从环境变量 / `.env` 读取；日志 / 诊断统一脱敏；最小权限 Agent | 见「[安全默认与红线](#safety)」 |
-| **继承** | **原项目基础能力** | 内置 MIT 的 `vendor/bilibili-mcp`（搜索、字幕、评论、弹幕、收藏、发评论 / 私信等）；日报 / 判重表 / 月归档、评论区与私信业务规则、峰谷窗口与每日配额、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试 | — |
+| 模块 | 功能说明 |
+|---|---|
+| **视频来源与搜索** | 关键词搜索、首页推荐流、关注 UP 近期投稿；搜索排序、翻页与每轮细看条数可配置。**（继承）** |
+| **视频筛选与选题** | 相对原项目重点改进：设置播放量硬底线、自动过滤软广/卖课内容，读字幕/评论/弹幕后再做二次判断；按播放量、时效、时长与互动综合打分排序；关注 UP 视频优先；选题方向作为日报、评论、私信的硬边界。**（改进）** |
+| **UP 主查询 / 关注** | 按 UID 或自然语言查询 UP 主，默认返回按播放量与时效综合排序的候选视频；支持关注/取关 UP（写操作）；同时提供给 MCP 与内部 Agent 使用。**（新增）** |
+| **一键三连** | 给指定 BV 视频点赞 + 投币 + 收藏到默认收藏夹；仅手动显式调用，不参与自动值班轮。**（新增）** |
+| **内容阅读（字幕 / 评论 / 弹幕 / 封面 / 画面帧）** | 读取 B站字幕原文、热门评论、弹幕、封面与故事板画面帧；模型支持图片时可直接查看图片内容。**（改进）** |
+| **本地音频转写（ASR）** | faster-whisper 本地转写，任务非阻塞、可轮询、可跨轮或重启后取回。**（改进）** |
+| **视频打包下载（video-pack）** | 把视频下载成标准 video-pack：原视频、原音轨、每 2 秒画面帧、总览图、本地转写、B站字幕、时间线、元数据与说明文档；画面、音频、文本按时间轴对齐，便于 AI 直接读懂视频。**（新增）** |
+| **长期记忆系统** | 统一本地分层记忆（主人 / 知识 / 技能 / 人格 / 情景事件）；记忆默认自动更新生效并自动归档同主题矛盾旧记忆；值班与私信自动注入相关记忆，支持从主人私信明确偏好学习主人记忆；支持本地整合、模型反思、规则评测、快照 / 回滚 / 导出。**（新增）** |
+| **自动刷与峰谷调度** | 按工作日中午 / 夜间谷时与周末全天调度；每日配额、失败重试、延迟任务落盘恢复、单实例锁与手动轮。**（改进）** |
+| **日报与归档** | 每日 Markdown 日报（完整 / 薄版 / 关闭）、判重表与月归档；统一为图文时间轴卡片：每个视频自动配封面与 6 张画面帧并附字幕概括；WebUI 每个视频独立展示左大图、右媒体列表与正文；私信自动为每个视频补发封面图；画面帧只用于日报与前端展示，不进记忆、不随私信发送。**（改进）** |
+| **评论与安全闸门** | 公开评论默认关闭；每轮 / 每日额度、幂等去重、语感闸门、发出后约 90 秒复核。**（改进）** |
+| **私信与主人聊天** | 仅响应账号主人；每日配额 / 去重；保留最近 20 条上下文；支持文字私信与封面图片私信；值班轮按日报自动补发封面，私信回复轮可只读查询、推荐配图、查询/关注 UP；主人明确表达长期偏好时可写入主人记忆；写操作仅限固定收件人发送/发图及主人明确要求时关注/取关；人设支持显式配置。**（改进）** |
+| **收藏** | 收藏夹列表、按配置自动收藏当日视频。**（继承）** |
+| **内置 Agent Core + 兼容 Provider** | 不借用 DSH 或客户端的会话与凭据；支持任意 OpenAI 兼容模型与图片能力；API key 只从环境变量 / `.env` 读取，不写入配置、日志或仓库。**（新增）** |
+| **独立常驻 daemon + MCP 服务** | 自带调度器、私信监听、内置 Agent Core、状态与任务存储；提供 53 个 MCP 工具与分组工具路由（发现、描述、统一调用编排）；支持 stdio 桥接与 HTTP MCP（令牌鉴权）。**（新增）** |
+| **WebUI 管理面板** | 账号密码登录（独立登录页）；查看状态与自检、手动刷一轮并实时显示进度、任务列表与取消、配置表单编辑、按视频左右图文卡片浏览日报与媒体时间轴、只读分组记忆浏览、扫码登录二维码。**（新增）** |
+| **脱离 DSH 生态的通用 Agent 接入** | 从 DSH 插件重构为独立 MCP 服务，不绑定 DSH 会话或模型；Claude Code、Codex、OpenCode、Pi Agent、WorkBuddy、DSH 等标准 MCP 客户端通过统一桥接接入；客户端断开不影响后台调度。**（新增）** |
+| **Docker 部署 + 内网 HTTP MCP** | 提供镜像与 compose 部署，宿主机共享文件夹持久化凭证与数据；显式开启后支持内网 HTTP MCP（令牌鉴权）；源码部署默认只监听回环。**（新增）** |
+| **平台部署与常驻服务文档** | Linux / Windows 源码部署与 Docker 部署；提供 systemd 用户服务、Windows 任务计划程序指南；运行要求 Node.js ≥ 22 + Python 3.10+。**（新增）** |
+| **Token 统计与缓存洞察** | 每轮记录输入 / 输出 / 合计 token，区分缓存命中与未命中；写入日报、私信与状态账本。**（新增）** |
+| **配置、诊断与迁移** | 配置读写 / 校验、只读就绪探针、自检、脱敏诊断、Provider 检查、旧 DSH 数据非破坏迁移；每轮最小权限窄口工具。**（改进）** |
+| **安全与隐私** | daemon 默认只监听回环并使用令牌鉴权（内网 HTTP 需显式开启）；密钥只从环境变量 / `.env` 读取；日志 / 诊断统一脱敏；最小权限 Agent。**（改进）** |
+| **原项目基础能力** | 内置 MIT 的 B站 MCP 客户端与日报 / 判重 / 归档、评论与私信业务规则、峰谷调度、评论复核、旧 DSH 数据迁移思路；已融合 upstream v2.5.4 适用于独立版的修复与回归测试。**（继承）** |
 
 <a id="install"></a>
 ## 安装部署
